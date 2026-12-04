@@ -1048,32 +1048,6 @@ The search runs in the Bonsai workbench [^Bonsai-workbench] from the same
 model that gives the figures above [^evidence-bonsai-model]. The
 implementation is published separately [^Bonsai-code].
 
-### Margins
-
-| Measure | Result | Limit | Margin |
-|---------|-------:|------:|-------:|
-| Regular key setup, Ledger Nano S Plus | 11.10 s | 15 s | 3.9 s |
-| Regular signing, 90th percentile | 13.08 s | 15 s | 1.92 s |
-| High-volume key setup, 4 vCPUs | 3.13 s | 10 s | 6.9 s |
-| High-volume signing, 90th percentile | 0.143 s | 1 s | 0.86 s |
-| Regular lifetime at 160 bits | 2²¹·⁵ | 2²¹ | 0.5 doublings |
-| High-volume lifetime at 160 bits | 2²⁸·⁸ | 2²⁸ | 0.8 doublings |
-| Signature size | 7,812 bytes | 8,500 bytes | 688 bytes |
-
-The Ledger figures come from the current signer on a Nano S Plus: one
-fresh key, then 30 messages, each timed from the request to the last USB
-response. Every signature verified. The same signer on a Ledger Flex took
-11.38 s to set up and 13.36 s at the 90th percentile, and on a Keystone 3
-took 3.34 s and 3.56 s, timed on the device without QR transfer or review
-screens [^evidence-bonsai-hardware-wallets]. The labels have since been
-renumbered, which changes every key and signature but none of the hashing
-work.
-
-High-volume setup is the median of 3 fresh builds on four Intel vCPUs
-without SHA-NI, each followed by 30 signatures. These runs used an earlier
-signer whose signatures carried 48 more bytes, since removed from the
-scheme [^Bonsai-measurements] [^evidence-site-benchmarks].
-
 ## Why choose a custom scheme over leanSPHINCS, SPHINCS-G or BLINCS?
 
 **leanSPHINCS.** Its appeal is a published specification and security
