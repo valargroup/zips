@@ -1,0 +1,1054 @@
+    ZIP: Unassigned
+    Title: Post-Quantum Transparent Outputs
+    Owners: Roman Akhtariev <roman@valargroup.dev>
+    Status: Draft
+    Category: Consensus / Wallet
+    Created: Pending submission
+    License: MIT
+
+
+# Terminology
+
+The key words "MUST", "MUST NOT", "SHOULD", "SHOULD NOT" and "MAY" in this
+document are to be interpreted as described in BCP 14 [^BCP14] when, and
+only when, they appear in all capitals.
+
+The terms "Mainnet", "Testnet" and "Regtest" are to be interpreted as
+described in the Zcash Protocol Specification [^protocol].
+
+* **Bonsai**: the hash-based signature scheme specified in the draft ZIP
+  "Bonsai: A Post-Quantum Transparent Signature Scheme" [^draft-bonsai].
+  This document uses its public keys, signatures and verification, and
+  defines none of them.
+* **PQ**: post-quantum.
+* **Legacy**: a transparent input, output, script or coin as it exists
+  before this proposal, authorized by ECDSA.
+* **PQ output**: an entry of a transaction's PQ output list. It holds a
+  value, a format, a scheme and a commitment. It is not a script.
+* **PQ input**: an entry of a transaction's PQ input list. It spends one PQ
+  coin.
+* **Coin**: an unspent output. A coin is either a legacy coin or a PQ
+  coin, according to the list that created it. This is its **kind**.
+* **Body**: the script that a PQ output commits to and that a spend of it
+  reveals and runs. It is the counterpart of a P2SH redeem script.
+* **Commitment**: the hash of a body, as the output's format defines it.
+* **Format**: a byte in a PQ output that selects how the output is read and
+  spent: the commitment's hash and length, and the spend rules.
+* **Scheme**: a byte in a PQ output that selects, within a format, which
+  signature scheme its body's signature checks use.
+* **Input script**: the script in a PQ input's authorizing data. It pushes
+  the spend's arguments and then the body.
+* **Check**: one execution of a PQ signature-checking opcode with a
+  non-empty signature.
+
+
+# Abstract
+
+This ZIP proposes an opt-in transparent output that is spent with a
+hash-based signature in place of ECDSA. It specifies how the Bonsai
+signature scheme [^draft-bonsai] is integrated into the Zcash protocol.
+
+A PQ output is a 42-byte typed entry in a list of its own inside the
+transparent bundle of a v7 transaction [^zip-0248]. It names its format and
+its signature scheme, and commits to the script that may spend it with a
+32-byte SHA-256 hash. One format and one scheme are defined: format 0 with
+scheme 1, Bonsai. A spend reveals the committed script, which checks
+signatures with three opcodes of its own under rules that bound the
+verification work of a block by the block's size.
+
+This ZIP also specifies the changes to the transaction digests, the
+consensus rules, the size limits, how the existing fee rule applies, and a
+Unified Address receiver that carries a PQ destination. Legacy transparent
+outputs stay valid and are spent as they are today.
+
+
+# Motivation
+
+Transparent spends are authorized by ECDSA signatures. A sufficiently
+capable quantum computer could derive an ECDSA private key from its public
+key and sign a spend. A recipient who wants spending authority that
+survives this has no transparent option today.
+
+The Bonsai draft [^draft-bonsai] proposes a signature scheme sized for this
+use and leaves its integration into the protocol to a separate proposal:
+transaction formats, scripts, address encodings, fees and limits. This is
+that proposal.
+
+The integration has three goals beyond carrying a larger signature:
+
+* **A payment that nobody could spend is rejected when it is made.** A
+  P2SH output shows nothing of how it will be spent until the spend. If the
+  identifier of a PQ scheme lived inside a redeem script, an output naming
+  an undefined scheme would be accepted, and the mistake would surface only
+  when the receiver failed to spend it. Here the format and scheme are in
+  the output, so a validator rejects an undefined pair in the transaction
+  that creates it, while the sender still holds the funds.
+* **Old rules never read a PQ output as something else.** A PQ output is
+  not a script, so there is nothing for the legacy script rules to run and
+  nothing an empty input script can satisfy.
+* **A block's verification work stays bounded by its size.** Legacy script
+  lets one signature cause many signature checks. With signatures of
+  7,812 bytes that would let a block demand far more hashing than its
+  size suggests.
+
+
+# Privacy Implications
+
+* PQ outputs are transparent. Their values, their spends and the links
+  between them are public permanently, exactly as for legacy transparent
+  outputs. A shielded payment remains the private option, and nothing here
+  changes shielded protocols.
+* A PQ output is distinguishable from a legacy output, and its format and
+  scheme are visible when it is created. While few parties use PQ outputs,
+  using one is itself identifying.
+* A spend reveals the body. A body with several keys, a threshold or a
+  timelock reveals that policy at the time of the spend, as a P2SH redeem
+  script does.
+* A wallet that follows the single-key body of this ZIP uses one key per
+  address. Outputs paid to the same address are linked by their identical
+  commitment, as outputs to one legacy address are.
+* Bonsai signatures can reveal, after a few signatures from one key, which
+  of its two signer profiles the key uses. See the Privacy Implications of
+  the Bonsai draft [^draft-bonsai].
+
+
+# Requirements
+
+* A recipient can receive transparent funds that only a Bonsai signature
+  can spend. No ECDSA signature, alone or in combination, can spend them.
+* An output whose format and scheme no rules define is invalid in the
+  transaction that creates it.
+* Software that does not implement this ZIP rejects any transaction that
+  creates or spends a PQ output. It never treats one as spendable under
+  other rules.
+* The number of signature verifications a block can require is at most the
+  block's size divided by the signature size, however its scripts are
+  written.
+* Legacy transparent outputs, and transactions that use only them, keep
+  their validity and their rules.
+* A wallet can offer a PQ destination in a Unified Address it already
+  publishes, beside its other receivers.
+* An address derived from a key is recoverable from that key alone.
+
+
+# Non-requirements
+
+* Retiring or restricting ECDSA transparent outputs.
+* Moving funding-stream or other consensus-mandated destinations to PQ
+  outputs.
+* Deriving Bonsai keys from a wallet's seed phrase, and how a wallet
+  generates addresses in advance and scans for them on recovery.
+* The protocol between a wallet and a signing device.
+* A script that requires signatures of more than one scheme, such as Bonsai
+  and ECDSA together, or Bonsai and a later scheme.
+* One signature that authorizes several inputs sharing a key.
+* A standalone address encoding for a single PQ destination. This ZIP
+  specifies only the Unified Address receiver.
+
+
+# Specification
+
+## Overview
+
+This section is not normative.
+
+```
+Transparent bundle, effecting data (in the transaction identifier)
+  legacy inputs, legacy outputs               unchanged
+  PQ input:   prevout (36 bytes)  nSequence (4 bytes)
+  PQ output:  value (8 bytes)  format (1 byte)  scheme (1 byte)  commitment (32 bytes)
+
+Transparent bundle, authorizing data
+  legacy input records                        unchanged
+  PQ input record:  sighashInfo (01 00)  input script = arguments, then the body
+```
+
+The output says which rules apply, and the body says who may spend. To pay
+a PQ destination, a sender writes a PQ output carrying the destination's
+commitment. To spend it, the owner reveals the body as the last push of the
+input script, preceded by the signatures the body asks for. A validator
+checks that the body hashes to the commitment and runs it.
+
+## Constants
+
+| Name | Value | Meaning |
+|------|------:|---------|
+| $\mathsf{PQFormat0}$ | 0 | The only defined format |
+| $\mathsf{PQSchemeBonsai}$ | 1 | Bonsai, the only scheme defined in format 0 |
+| $\mathsf{PQOutputBytes}$ | 42 | Size of an encoded PQ output |
+| $\mathsf{CommitmentBytes}$ | 32 | Size of a format 0 commitment |
+| $\mathsf{PublicKeyBytes}$ | 40 | Size of a Bonsai public key [^draft-bonsai] |
+| $\mathsf{SignatureBytes}$ | 7,812 | Size of a Bonsai signature [^draft-bonsai] |
+| $\mathsf{MaxArgumentBytes}$ | 7,813 | Largest argument an input script may push |
+| $\mathsf{MaxInputScriptBytes}$ | 524,288 | Largest input script (512 KiB) |
+| $\mathsf{MaxBodyBytes}$ | 10,000 | Largest body |
+| $\mathsf{MaxStackBytes}$ | 1,048,576 | Largest total size of the items on both stacks (1 MiB) |
+| $\mathsf{PQActivationHeight}$ | to be decided | See [Deployment] |
+
+`OP_CHECKBONSAISIG` is the opcode `0xba`, `OP_CHECKBONSAISIGVERIFY` is
+`0xbb` and `OP_CHECKBONSAISIGADD` is `0xbc`. These are the **PQ checking
+opcodes**.
+
+$\mathsf{SHA256}$ is the hash function of FIPS 180-4 [^FIPS180].
+$\mathsf{BLAKE2b\text{-}256}(p, x)$ is BLAKE2b with a 32-byte output,
+personalization $p$ and input $x$, as used in ZIP 248 [^zip-0248].
+
+## PQ outputs
+
+A PQ output is encoded as:
+
+| Bytes | Name | Data Type | Description |
+|-------|------|-----------|-------------|
+| `8` | `value` | `int64` | The value of the output in zatoshi, little-endian. |
+| `1` | `format` | `uint8` | The output format. |
+| `1` | `scheme` | `uint8` | The signature scheme within the format. |
+| `32` | `commitment` | `byte[32]` | The commitment to the body. |
+
+The defined pairs are:
+
+| `format` | `scheme` | Signature scheme | `commitment` |
+|---------:|---------:|------------------|--------------|
+| 0 | 1 | Bonsai [^draft-bonsai] | $\mathsf{SHA256}(\mathsf{body})$ |
+
+Every other pair is undefined. A transaction that contains a PQ output
+with an undefined pair is invalid. A later ZIP may define further schemes
+in format 0, or further formats.
+
+The `value` of a PQ output MUST be in the range $0$ to $\mathsf{MAX\_MONEY}$
+inclusive.
+
+The commitment is the SHA-256 hash of the body's bytes exactly, with no
+prefix, length or personalization. Nothing in a PQ output or in the rules
+for creating it constrains the body, which is not known until the output
+is spent.
+
+## Changes to the v7 transparent bundle
+
+PQ inputs and outputs are part of the transparent bundle of a v7
+transaction, `bundleType = 0` with `bundleVariant = 0`, defined in the
+"Transparent Bundle" section of ZIP 248 [^zip-0248]. This section amends
+that definition. Transactions of other versions cannot contain PQ inputs or
+outputs.
+
+### Effecting data
+
+The transparent effecting data becomes:
+
+| Bytes | Name | Data Type | Description |
+|-------|------|-----------|-------------|
+| `varies` | `tx_in_count` | `compactSize` | Number of legacy transparent inputs. |
+| `varies` | `tx_in_effecting` | `TransparentInputEffecting[tx_in_count]` | As in ZIP 248. |
+| `varies` | `tx_out_count` | `compactSize` | Number of legacy transparent outputs. |
+| `varies` | `tx_out` | `TransparentOutput[tx_out_count]` | As in ZIP 248. |
+| `varies` | `pq_in_count` | `compactSize` | Number of PQ inputs. |
+| `varies` | `pq_in_effecting` | `PqInputEffecting[pq_in_count]` | Effecting data for each PQ input. |
+| `varies` | `pq_out_count` | `compactSize` | Number of PQ outputs. |
+| `varies` | `pq_out` | `PqOutput[pq_out_count]` | PQ outputs, encoded as in [PQ outputs]. |
+| `4` | `lock_time` | `uint32` | As in ZIP 248. |
+
+`PqInputEffecting` has the same encoding as `TransparentInputEffecting`:
+
+| Bytes | Name | Data Type | Description |
+|-------|------|-----------|-------------|
+| `32` | `prevout_hash` | `byte[32]` | The transaction ID of the output being spent. |
+| `4` | `prevout_index` | `uint32` | The index of the output being spent, as defined in [Outpoints and coin kinds]. |
+| `4` | `nSequence` | `uint32` | Sequence number, encoded as in Bitcoin. |
+
+* `pq_in_count` and `pq_out_count` are always present. A transparent bundle
+  with no PQ input or output encodes each as a single zero byte.
+* The field `lock_time` is present if and only if
+  $\mathtt{tx\_in\_count} + \mathtt{pq\_in\_count} > 0$.
+* An entry for this bundle in `mEffectBundles` MUST contain at least one
+  legacy or PQ input or output. If all four counts would be zero, the
+  effecting bundle MUST be omitted.
+* The `prevout_hash` and `prevout_index` of a PQ input MUST NOT be the null
+  outpoint.
+
+### Authorizing data
+
+The transparent authorizing data becomes:
+
+| Bytes | Name | Data Type | Description |
+|-------|------|-----------|-------------|
+| `varies` | `tx_in_auth` | `TransparentInputAuth[tx_in_count]` | As in ZIP 248. |
+| `varies` | `pq_in_auth` | `TransparentInputAuth[pq_in_count]` | Authorizing data for each PQ input, in the order of `pq_in_effecting`. |
+
+Neither sequence has a count of its own. Each takes its length from the
+effecting data.
+
+A PQ input's record uses the `TransparentInputAuth` encoding of ZIP 248: a
+`TransparentSighashInfo`, then `scriptSigLen` and `scriptSig`. Its
+`scriptSig` is the PQ input's input script.
+
+* The `sighashInfo` of a PQ input MUST select sighash variant 0 with empty
+  associated data. Its `TransparentSighashInfo` is therefore the two bytes
+  `01 00`.
+* An entry for this bundle in `mAuthBundles` MUST be present if
+  $\mathtt{tx\_in\_count} + \mathtt{pq\_in\_count} > 0$, and MUST NOT be
+  present otherwise.
+
+### Outpoints and coin kinds
+
+PQ outputs share the outpoint space of legacy transparent outputs. In a
+transaction with identifier $T$ and $n = \mathtt{tx\_out\_count}$ legacy
+outputs:
+
+* legacy output $i$, for $0 \leq i < n$, is the outpoint $(T, i)$, as today;
+* PQ output $j$, for $0 \leq j < \mathtt{pq\_out\_count}$, is the outpoint
+  $(T, n + j)$.
+
+Each output, when created, becomes a coin of the kind of its list: a legacy
+coin or a PQ coin. A PQ coin has a value, a format, a scheme and a
+commitment, and no script.
+
+A legacy transparent input MUST spend a legacy coin. A PQ input MUST spend
+a PQ coin. A transaction that violates either rule is invalid.
+
+The kind of the coin an outpoint refers to cannot be determined from the
+spending transaction. A validator therefore records each coin's kind when
+the coin is created, and checks it when the coin is spent.
+
+The rules that an outpoint must refer to an unspent coin, and that no coin
+is spent twice, apply to PQ inputs as they do to legacy inputs, over the
+one set of coins.
+
+### Value pool delta
+
+The value pool delta of the transparent bundle covers both kinds of coin. A
+full validator MUST verify that the value pool delta for `bundleType = 0`
+equals the total value of the legacy and PQ coins that the transaction
+spends, minus the total value of its legacy and PQ outputs.
+
+PQ coins are part of the transparent chain value pool. This ZIP defines no
+new value pool.
+
+### Transaction lock time
+
+The "Transaction lock time" rules of ZIP 248 [^zip-0248] apply with PQ
+inputs counted among the transparent inputs:
+
+* A transaction is final at every block height and time if its
+  $\mathtt{lock\_time}$ is 0, or if every one of its legacy and PQ inputs
+  has `nSequence = 0xFFFFFFFF`.
+* `OP_CHECKLOCKTIMEVERIFY` [^bip-0065] in a body is evaluated against the
+  transaction's $\mathtt{lock\_time}$ and the `nSequence` of the PQ input
+  being validated.
+
+## Digests
+
+This section amends the "Transparent Digests" of ZIP 248 [^zip-0248].
+Digest identifiers such as T.3.0 are those of ZIP 248.
+
+### T.3.0: transparent_effects_digest
+
+The transparent effects digest is a BLAKE2b-256 hash of the following
+values:
+
+```
+T.3.0a: prevouts_digest    (32-byte hash)
+T.3.0b: sequence_digest    (32-byte hash)
+T.3.0c: outputs_digest     (32-byte hash)
+T.3.0d: pq_effects_digest  (32-byte hash)
+T.3.0e: lock_time          (4-byte little-endian, present iff tx_in_count + pq_in_count > 0)
+```
+
+Its personalization is unchanged. `prevouts_digest`, `sequence_digest` and
+`outputs_digest` are unchanged and cover the legacy inputs and outputs
+only, including their values for an empty list.
+
+`pq_effects_digest` is
+
+$\mathsf{BLAKE2b\text{-}256}(\texttt{"ZTxIdPqTrnspHash"},\ \mathsf{pqEffects})$
+
+where $\mathsf{pqEffects}$ is the field encoding of `pq_in_count`,
+`pq_in_effecting`, `pq_out_count` and `pq_out`, exactly as they appear in
+the effecting data. It is present in every transparent effects digest. For
+a bundle with no PQ input or output, $\mathsf{pqEffects}$ is the two bytes
+`00 00`.
+
+### A.1.0: transparent_auth_digest
+
+In the case that the transaction contains legacy or PQ inputs, the
+transparent auth digest is a BLAKE2b-256 hash, with unchanged
+personalization, of:
+
+```
+A.1.0a, A.1.0b  for each legacy transparent input, as in ZIP 248
+A.1.0c: pq_auth_digest  (32-byte hash)
+```
+
+`pq_auth_digest` is
+
+$\mathsf{BLAKE2b\text{-}256}(\texttt{"ZTxAuthPqTrnHash"},\ \mathsf{pqAuth})$
+
+where $\mathsf{pqAuth}$ is the concatenation, for each PQ input in order,
+of the field encoding of its `TransparentSighashInfo` and of its
+`scriptSig` with its `compactSize` length prefix. For a transaction with
+no PQ input, $\mathsf{pqAuth}$ is empty.
+
+### Signature digest of a PQ input
+
+A signature in the input script of a PQ input commits to the digest defined
+in "Variant 0 Signature Digest" of ZIP 248 [^zip-0248], with
+`bundleType = 0`, `bundleVariant = 0`, and the following
+`signature_context`:
+
+```
+P.1: "ZTxPqSigContext_"       (16 bytes, ASCII)
+P.2: pq_spent_outputs_digest  (32-byte hash)
+P.3: prevout                  (36 bytes: 32-byte hash + 4-byte index)
+P.4: value                    (8-byte signed little-endian)
+P.5: format                   (1 byte)
+P.6: scheme                   (1 byte)
+P.7: commitment               (32 bytes)
+P.8: nSequence                (4-byte unsigned little-endian)
+P.9: pq_input_index           (2-byte unsigned little-endian)
+```
+
+P.3 and P.8 are those of the PQ input being signed. P.4 to P.7 are those of
+the PQ coin it spends. `pq_input_index` is the zero-based position of the
+input in `pq_in_effecting`.
+
+`pq_spent_outputs_digest` is
+
+$\mathsf{BLAKE2b\text{-}256}(\texttt{"ZTxPqSpentOutHsh"},\ \mathsf{pqSpent})$
+
+where $\mathsf{pqSpent}$ is the concatenation, for each PQ input in order,
+of the `value` (8-byte signed little-endian), `format`, `scheme` and
+`commitment` of the PQ coin it spends.
+
+The `amounts_sig_digest` and `scriptpubkeys_sig_digest` of ZIP 248 (S.3 and
+S.4) are unchanged. They cover the coins spent by the legacy transparent
+inputs only.
+
+The digest does not depend on a hash type. It commits to the whole
+transaction through the transaction identifier.
+
+The block size limit [^protocol-blockheader] bounds `pq_in_count` below
+$2^{16}$, as ZIP 248 notes for transparent inputs, since each PQ input
+occupies 40 bytes of effecting data.
+
+## Signed message
+
+A signature for a PQ input is a Bonsai signature [^draft-bonsai] over the
+message
+
+$M = \mathsf{len} \,\|\, \mathsf{ctx} \,\|\, \mathsf{digest}$
+
+where:
+
+* $\mathsf{digest}$ is the 32-byte signature digest of the input, as
+  defined in [Signature digest of a PQ input];
+* $\mathsf{ctx}$ is the signing context: the ASCII string `ZCASH/PQ/OUT/`,
+  then the network name, then the `format` byte and the `scheme` byte of
+  the PQ coin being spent;
+* $\mathsf{len}$ is the length of $\mathsf{ctx}$ in bytes, as one byte.
+
+The network name is `main` on Mainnet, `test` on Testnet and `regtest` on
+Regtest. For format 0 and scheme 1:
+
+| Network | $\mathsf{len} \,\|\, \mathsf{ctx}$ (hex) |
+|---------|------------------------------------------|
+| Mainnet | `13 5a434153482f50512f4f55542f6d61696e 00 01` |
+| Testnet | `13 5a434153482f50512f4f55542f74657374 00 01` |
+| Regtest | `16 5a434153482f50512f4f55542f72656774657374 00 01` |
+
+## Spending a PQ output
+
+A PQ input is valid only if its input script satisfies every rule of this
+section. These rules apply to PQ inputs only. Legacy inputs, in the same
+transaction or any other, are validated as they are today.
+
+The scheme of the PQ coin being spent selects the public key size, the
+signature size and the verification algorithm used below. For scheme 1
+these are $\mathsf{PublicKeyBytes}$, $\mathsf{SignatureBytes}$ and Bonsai
+verification [^draft-bonsai].
+
+### Input script
+
+1. The input script MUST be at most $\mathsf{MaxInputScriptBytes}$ bytes.
+2. The input script MUST consist only of push operations, and each MUST use
+   the shortest encoding for the item it pushes.
+3. The input script MUST contain at least one push and at most 1,000
+   pushes. The item pushed last is the body. The items pushed before it,
+   in order, are the arguments.
+4. Each argument MUST be at most $\mathsf{MaxArgumentBytes}$ bytes.
+5. The body MUST be at most $\mathsf{MaxBodyBytes}$ bytes.
+6. The body MUST hash to the commitment of the PQ coin being spent:
+   $\mathsf{SHA256}(\mathsf{body}) = \mathtt{commitment}$.
+
+### Evaluation
+
+The body is executed as a script, with the arguments as the initial stack,
+the first argument at the bottom. Execution follows the rules for
+transparent scripts [^protocol] with the following changes. There are no
+optional verification flags.
+
+1. The PQ checking opcodes are defined, as specified in
+   [Signature checks]. Each counts as one operation towards the operation
+   limit, whether or not it is executed.
+2. A body that contains `OP_CHECKSIG`, `OP_CHECKSIGVERIFY`,
+   `OP_CHECKMULTISIG` or `OP_CHECKMULTISIGVERIFY` is invalid, whether or
+   not the opcode would be executed.
+3. `OP_CHECKLOCKTIMEVERIFY` is enforced [^bip-0065].
+4. Every push that the body executes MUST use the shortest encoding for
+   the item it pushes, and every item that an opcode reads as a number
+   MUST be minimally encoded.
+5. The item that `OP_IF` or `OP_NOTIF` consumes MUST be either empty or
+   the single byte `0x01`.
+6. When execution ends, the stack MUST hold exactly one item, and that
+   item MUST be true.
+7. The P2SH rules [^bip-0016] do not apply to the body. It is run once,
+   and nothing it leaves on the stack is run as a further script.
+
+The following limits apply:
+
+| Limit | Value |
+|-------|------:|
+| Item pushed by the body | 520 bytes |
+| Items on the main and alternate stacks together | 1,000 |
+| Bytes of the items on the main and alternate stacks together | $\mathsf{MaxStackBytes}$ |
+| Operations | 201 |
+
+The two stack limits are checked before the first opcode executes, and
+after each opcode. The arguments count towards both.
+
+In a legacy script, the bytes `0xba`, `0xbb` and `0xbc` remain undefined
+opcodes, which are invalid when executed.
+
+### Signature checks
+
+The PQ checking opcodes take their operands from the stack, the last named
+on top:
+
+| Opcode | Stack before | Stack after |
+|--------|--------------|-------------|
+| `OP_CHECKBONSAISIG` | `sig` `pk` | `result` |
+| `OP_CHECKBONSAISIGVERIFY` | `sig` `pk` | |
+| `OP_CHECKBONSAISIGADD` | `sig` `n` `pk` | `n'` |
+
+Each first evaluates the check of `sig` against `pk`:
+
+1. If `sig` is empty: the spend is invalid unless `pk` is exactly
+   $\mathsf{PublicKeyBytes}$ bytes. Otherwise the check is false. No
+   signature verification is performed, and the check costs nothing
+   towards the [Check budget].
+2. If `sig` is not empty, the check is charged to the [Check budget], and
+   the spend is invalid unless all of the following hold:
+   * the last byte of `sig` is `0x01` (`SIGHASH_ALL`);
+   * `pk` is exactly $\mathsf{PublicKeyBytes}$ bytes;
+   * `sig` without its last byte is exactly $\mathsf{SignatureBytes}$
+     bytes;
+   * that signature is a valid signature of the message $M$ of
+     [Signed message] under the public key `pk`.
+
+   If they hold, the check is true.
+
+A check with a non-empty signature is therefore never false: it is true,
+or the spend is invalid.
+
+Then:
+
+* `OP_CHECKBONSAISIG` pushes the result of the check: the byte `0x01` if
+  true, and an empty item if false.
+* `OP_CHECKBONSAISIGVERIFY` pushes nothing. The spend is invalid if the
+  check is false.
+* `OP_CHECKBONSAISIGADD` reads `n` as a number of at most four bytes and
+  pushes $n + 1$ if the check is true, and $n$ if it is false.
+
+### Check budget
+
+Let $L$ be the length in bytes of the input script, without its
+`compactSize` length prefix. A spend MUST NOT evaluate more than
+$\mathsf{floor}(L / \mathsf{SignatureBytes})$ checks with a non-empty
+signature. A check that would exceed this makes the spend invalid, before
+its signature is verified.
+
+## Consensus rules
+
+This section collects the consensus rules of this ZIP. A transaction is
+invalid if any of the following holds.
+
+1. It is in a block of height below $\mathsf{PQActivationHeight}$ and has
+   `pq_in_count` or `pq_out_count` greater than zero.
+2. It contains a PQ output whose `format` and `scheme` are not a defined
+   pair, or whose `value` is out of range.
+3. A legacy transparent input spends a PQ coin, or a PQ input spends a
+   legacy coin.
+4. A PQ input does not satisfy [Spending a PQ output].
+5. The value pool delta of its transparent bundle does not satisfy
+   [Value pool delta].
+6. It is a coinbase transaction and has `pq_in_count` greater than zero.
+
+In addition:
+
+* A coinbase transaction MAY contain PQ outputs. A PQ coin created by a
+  coinbase transaction is subject to the same maturity rule as a legacy
+  coin created by one: it MUST NOT be spent by a transaction in a block
+  fewer than 100 blocks after it [^protocol-txnconsensus].
+* For the rule that a transaction with one or more transparent inputs from
+  coinbase transactions MUST have no transparent outputs
+  [^protocol-txnconsensus], PQ inputs count as transparent inputs and PQ
+  outputs count as transparent outputs.
+
+## Signature operation count
+
+A PQ input contributes to the count of signature operations in a block.
+That count and its limit of 20,000 per block are inherited from Bitcoin
+and apply as they do today. The contribution of a PQ input is the smaller
+of:
+
+* the number of PQ checking opcodes in the body, counting every occurrence
+  whether or not it would be executed, and not counting bytes inside
+  pushed data; and
+* $\mathsf{floor}(L / \mathsf{SignatureBytes})$, with $L$ as in
+  [Check budget].
+
+A PQ output contributes nothing. The legacy counting procedure is not
+applied to a PQ input script or to a body.
+
+## Fees
+
+The conventional fee of ZIP 317 [^zip-0317] applies unchanged, with PQ
+inputs and outputs counted in the transparent contribution:
+
+* each PQ input adds $36 + 4 + 2 + \mathsf{CompactSizeLen}(L) + L$ bytes to
+  $\mathit{tx\_in\_total\_size}$: its outpoint, sequence number,
+  `TransparentSighashInfo` and length-prefixed input script, where $L$ is
+  the length of the input script;
+* each PQ output adds $\mathsf{PQOutputBytes} = 42$ bytes to
+  $\mathit{tx\_out\_total\_size}$.
+
+There is no discount for signature bytes.
+
+## Single-key body
+
+This section places a requirement on wallets. It is not a consensus rule:
+a validator cannot distinguish this body from any other before it is
+spent.
+
+The single-key body for a Bonsai public key $\mathsf{pk}$ is the 42 bytes
+
+$\mathtt{0x28} \,\|\, \mathsf{pk} \,\|\, \mathtt{0xba}$
+
+that is, a push of the 40-byte key followed by `OP_CHECKBONSAISIG`.
+
+A wallet that issues a PQ address for a key it derives, and keeps no
+record of the body besides the key, MUST commit to the single-key body of
+that key. The address is then a function of the key alone, so that
+restoring the key restores the ability to find and spend the funds.
+
+A PQ output committing to a single-key body is spent with an input script
+of 7,859 bytes: a push of the signature followed by the byte `0x01`
+(`4d 85 1e`, then 7,813 bytes), and a push of the body (`2a`, then 42
+bytes).
+
+A wallet MAY commit to any other body, such as a threshold of several
+keys. A wallet that does so is responsible for keeping the body, without
+which the output cannot be spent. A k-of-n threshold is written with
+`OP_CHECKBONSAISIGADD`. For example, a 2-of-3 over keys A, B and C is
+
+```
+<A> OP_CHECKBONSAISIG <B> OP_CHECKBONSAISIGADD <C> OP_CHECKBONSAISIGADD OP_2 OP_NUMEQUAL
+```
+
+spent with one argument per key, in reverse order of the keys, each either
+a signature or an empty item.
+
+A wallet MUST NOT commit to a body that it cannot spend under
+[Spending a PQ output]. In particular a body containing a legacy
+signature-checking opcode, a public key of the wrong length, or a path
+that checks one signature twice cannot be spent, and no rule detects this
+when the output is created.
+
+## Unified Address receiver
+
+This section assigns a ZIP 316 [^zip-0316] typecode to a PQ receiver, so
+that a Unified Address can name a PQ destination. ZIP 316 takes additions
+to its typecode registry from 2xxx-series ZIPs. Until the ZIP Editors enter
+the assignment below in that registry, the typecode is provisional.
+
+| Typecode | Description | R0 | R2 `zu` | R2 `tu` |
+|----------|-------------|----|---------|---------|
+| `0x04` | Post-quantum transparent, format 0, scheme 1 (Bonsai) | open | no | yes |
+
+* **Data.** The data is the 32-byte `commitment` of the PQ output that pays
+  the receiver. Consumers MUST reject a receiver with this typecode whose
+  data is any other length.
+* **One typecode per defined pair.** The typecode implies the format and
+  the scheme. A later format or scheme takes a typecode of its own.
+* **It is a transparent Item.** A Revision 2 Unified Address that contains
+  it MUST use the `tu` prefix. A `zu` address MUST NOT contain it.
+* **It is not a viewing key Item.** A Unified Full Viewing Key or Unified
+  Incoming Viewing Key MUST NOT contain typecode `0x04`. The receiver is a
+  commitment to a script, from which no viewing key can be derived.
+* **It may accompany a P2PKH or a P2SH receiver.** The existing rule that
+  P2PKH and P2SH do not appear together is unchanged.
+* **Preference order:** Orchard, Sapling, this receiver, P2SH, P2PKH.
+
+A sender that selects this receiver MUST pay it with a PQ output of
+format 0 and scheme 1 whose `commitment` is the receiver's data. A sender
+that does not implement this ZIP treats the receiver as an unknown Item,
+as ZIP 316 specifies, and pays another receiver of the address. A sender
+that selects this receiver and fails to construct the PQ output MUST NOT
+silently pay a legacy transparent receiver of the same address instead.
+
+## Relay policy
+
+This section is not a consensus rule. It describes the policy of the
+reference implementation for unmined transactions, which other
+implementations SHOULD follow unless they have reason not to.
+
+* A PQ input is standard only if its body runs at most 15 checks, counted
+  as in [Signature operation count], and its input script is at most
+  15,632 bytes, twice the size of a pushed signature.
+* The legacy limits on the size of an input script, and the requirement
+  that it be push-only, are not applied to a PQ input, which
+  [Spending a PQ output] already constrains.
+* A PQ output is dust below 57 zatoshis, by the existing formula applied
+  to an output of 42 bytes.
+* A PQ input of an unmined transaction spends only a coin that is in the
+  best chain, not the output of another unmined transaction.
+* When the next block is the first at $\mathsf{PQActivationHeight}$, the
+  set of unmined transactions is cleared, so that the block is built only
+  from transactions checked under the rules of this ZIP.
+
+## Worked example
+
+This section is not normative.
+
+The Bonsai public key
+
+```
+c7dafd90b356690c2fc2e5f89bbe5174172acde077a719deace0852d8a65eec1bbb72d4c40759d07
+```
+
+has the single-key body
+
+```
+28c7dafd90b356690c2fc2e5f89bbe5174172acde077a719deace0852d8a65eec1bbb72d4c40759d07ba
+```
+
+and the commitment
+
+```
+28e3c0184c4c19c99ba71f135629cc9be25f4ecd0dc8429265e1c6e6cb70012e
+```
+
+A PQ output paying 100 ZEC to it is the 42 bytes
+
+```
+00e40b5402000000 00 01 28e3c0184c4c19c99ba71f135629cc9be25f4ecd0dc8429265e1c6e6cb70012e
+```
+
+Spending it takes an input script of 7,859 bytes, which allows one check.
+For the fee, the input counts $36 + 4 + 2 + 3 + 7{,}859 = 7{,}904$ bytes,
+which is $\mathsf{ceiling}(7{,}904 / 150) = 53$ logical actions.
+
+A 2-of-3 body is 128 bytes. Spending it with two signatures takes an input
+script of 15,763 bytes, which allows two checks, and counts 15,808 bytes or
+106 logical actions.
+
+## Open questions
+
+* **The transparent bundle layout.** The two PQ lists are proposed for
+  variant 0 of the transparent bundle and are not yet accepted by the
+  owners of ZIP 248. The position of the lists and of `pq_effects_digest`
+  relative to `lock_time` follows from that. If variant 0 is finalized
+  without them, PQ inputs and outputs would need a bundle type of their
+  own, since a later variant of the transparent bundle would hide legacy
+  outputs from software that knows only variant 0.
+* **Commitment of other signers to spent PQ coins.** Only signatures of PQ
+  inputs commit to the values of the PQ coins a transaction spends. Legacy
+  and shielded signers commit to them through the transaction identifier,
+  which covers the PQ outpoints and the transparent value pool delta, and
+  not through `amounts_sig_digest`.
+* **Limits.** $\mathsf{MaxInputScriptBytes}$ was chosen as room for about
+  sixty signers and is not derived from a block-level bound.
+  $\mathsf{MaxArgumentBytes}$ is the size of one Bonsai signature and its
+  hash type, and would need to become a per-scheme value if a scheme with a
+  larger signature were added.
+* **Opcode names.** The opcodes are named for Bonsai. They check the scheme
+  of the output being spent, so scheme-neutral names (`OP_CHECKPQSIG`,
+  `OP_CHECKPQSIGVERIFY`, `OP_CHECKPQSIGADD`) may fit better once a second
+  scheme exists.
+* **`OP_NOP1` to `OP_NOP10` in a body.** They are no-ops today. Rejecting
+  them in a body would keep them available for later use.
+* **Coinbase PQ outputs.** Whether a coinbase transaction should be allowed
+  to pay PQ outputs from activation.
+* **Fees.** At the conventional rate, spending one single-key PQ output
+  costs 53 logical actions, about 26 times a minimum-size legacy payment.
+  The alternative is a discount for signature bytes, which would also
+  change how many checks a block can hold.
+* **Revision 0 Unified Addresses.** Whether a Revision 0 Unified Address
+  may carry typecode `0x04` beside a shielded receiver. Revision 0 lists
+  its transparent typecodes by number. If the answer is no, a Unified
+  Address with this receiver is always a Revision 2 `tu` address.
+* **Block size.** The bound on `pq_in_count` below $2^{16}$ relies on the
+  2,000,000-byte block size limit. A larger limit would need an explicit
+  bound on the count.
+
+
+# Rationale
+
+## A typed entry, not a script
+
+An earlier design wrote the PQ output as a script among the legacy outputs,
+of the form `OP_<format> OP_<scheme> <32-byte push>`. Under rules that do
+not know it, a script starting with `OP_0` is three pushes that leave a
+true value, so an empty input script spends it: the output was spendable
+by anyone wherever the PQ rule was missing. It also needed exceptions. A
+script of that shape revealed as a P2SH redeem script had to keep the
+legacy rules, so as not to freeze existing coins, and a non-minimal push
+fell outside the reserved shape.
+
+A typed entry has neither problem. It is never a script, so it fails
+closed: software without these rules cannot decode a transparent bundle
+whose PQ lists are not empty, and rejects the transaction. No legacy script
+gains or changes a meaning.
+
+Wrapping the PQ script in an ordinary P2SH output was also considered. It
+would let existing senders pay a PQ destination without new code. It keeps
+the 20-byte hash, hides the scheme until the spend, and leaves a validator
+unable to tell a PQ output from a legacy one, which a later restriction of
+ECDSA outputs would need.
+
+## Format and scheme
+
+The format says how to read and check the output: the commitment's hash
+and length, and the spend rules. The scheme says which signatures are
+valid under that format. They are separate because they change for
+different reasons. A new signature scheme does not need a new format, and
+a later change to the commitment, such as a 48-byte SHA-384 commitment, is
+one new format in which each scheme keeps its number. A single version
+number would need one new value per scheme for every such change. The
+second layer costs one byte per output.
+
+The signing context names both bytes. Scheme numbers may be reused across
+formats, so a context naming only the scheme would let a signature made
+under one format verify under another. The context also names the network,
+because consensus branch identifiers are scoped to a network upgrade and
+not to a network.
+
+## In the transparent bundle, with one set of coins
+
+PQ coins are transparent value: public amounts, public links, one value
+pool. Placing them in the transparent bundle states that, and lets one
+`lock_time` and one value pool delta serve both kinds.
+
+A bundle type of its own was considered. It would not have been
+self-contained: its outputs are numbered after the transparent bundle's,
+and `lock_time` lives in the transparent bundle. Its advantage is that it
+can be added by a later ZIP at any time, where the lists can be added only
+before variant 0 of the transparent bundle is final. The lists were chosen
+because PQ outputs are intended to activate with v7, so that no software
+ever knows the transparent bundle without them.
+
+One outpoint space means wallets, explorers and a validator's coin
+database see one kind of outpoint. The cost is the coin kind that a
+validator stores, and the rule that an input may spend only a coin of its
+own kind. Without that rule a PQ coin could be claimed by a legacy input
+with an arbitrary script, or a legacy coin run under the PQ rules.
+
+## Commitment to a script, with SHA-256
+
+The output commits to a script and not to a key, because a key hash cannot
+express thresholds, timelocks or recovery branches.
+
+The commitment is 32 bytes, where P2SH uses 20. For an address that a
+wallet generates on its own, substituting a script requires a second
+preimage. Collisions matter when another party can influence the script
+before the address is agreed, as a dishonest participant in a multi-party
+setup could. The generic classical collision bound is about $2^{80}$ work
+for a 20-byte commitment and $2^{128}$ for SHA-256. SHA-384 would raise it
+to $2^{192}$ at 16 more bytes per output, and is left to a later format.
+
+## Opcodes of their own
+
+An earlier design ended bodies with `OP_CHECKSIG`, which checked the PQ
+scheme inside a body and ECDSA everywhere else. The same byte would have
+meant two things depending on where a script ran, and the legacy
+interpreter needed a hook for it. With dedicated opcodes the legacy
+interpreter is unchanged, and the legacy signature opcodes are refused in a
+body.
+
+Refusing them means a body cannot mix algorithms. A body that offers "my PQ
+key, or my ECDSA key after a timelock" would leave an attacker who can
+forge ECDSA a path to the funds, so it must not be spendable. Refusing the
+opcodes outright is one rule with no bypass. It also rules out a body that
+requires both a Bonsai and an ECDSA signature, which would be stronger than
+either alone. Supporting that safely needs either a composite scheme with
+its own scheme number or an analysis of every branch of a script, and is
+left to a later proposal.
+
+## Bounding verification work
+
+The size of a signature limits how many fit in a block. That bounds
+verification work only if one signature means one check, which legacy
+script does not guarantee:
+
+* `OP_CHECKMULTISIG` does not know which key a signature belongs to, so it
+  tries keys in turn. A 1-of-20 whose matching key is last runs 20 checks.
+* A failed check returns false and the script continues, so a script can
+  run checks that are meant to fail.
+* A script can copy a stack item for one byte, so one supplied signature
+  can be checked repeatedly.
+
+Under those rules and the 201-operation limit, one input could run 182
+checks. A per-input limit in relay policy does not help, since a block
+producer may include any transaction that satisfies consensus.
+
+Three rules remove this:
+
+* `OP_CHECKBONSAISIGADD` replaces multisig, as `OP_CHECKSIGADD` does in
+  BIP 342 [^bip-0342]. Each signature is paired with its key by position,
+  so a k-of-n runs exactly k checks.
+* A non-empty signature that fails makes the spend invalid. Only an empty
+  signature is false, which costs no hashing. This also stops a third
+  party from replacing an empty signature with other bytes that evaluate
+  to false.
+* The check budget charges each check the size of a signature against the
+  input script. An honest check is paid for by its own signature. A copied
+  signature is a check with no bytes behind it.
+
+However its scripts are written, a block can then demand at most its size
+divided by the signature size: about 256 checks in 2,000,000 bytes, against
+about 253 in a block full of single-key spends. No separate block
+verification budget or weighted operation count is needed.
+
+Hashing by opcodes such as `OP_SHA256` is not covered by the budget. Its
+ratio of bytes hashed to bytes of input is the one legacy scripts with
+520-byte items already allow.
+
+## Fixed evaluation rules
+
+ZIP 248 leaves the input script out of the transaction identifier. Without
+minimal pushes, minimal numbers, the `OP_IF` rule and the requirement of
+exactly one final stack item, a third party could change an input script in
+ways that leave the spend valid. In legacy script several of these are
+relay policy only. Here they are consensus rules, and there are no
+verification flags to choose.
+
+The signature digest does not depend on the hash type, so the hash type
+byte must be fixed. Otherwise anyone relaying a transaction could change
+that byte and leave the signature valid.
+
+## Explicit size limits
+
+Legacy script limits each pushed item to 520 bytes, which cannot carry a
+7,812-byte signature. That limit also kept input scripts and stack memory
+small without any rule saying so. PQ inputs lift it for arguments and
+replace what it provided with explicit limits.
+
+The limit on stack bytes is needed because a body can copy an item for one
+byte. With 1,000 items of at most 520 bytes, a stack stays under about
+520 KB. With 7,813-byte items the same count would allow about 7.8 MB, so
+the bytes are capped directly, at about 134 signature-sized items.
+
+The limit on the input script bounds a threshold spend. A pushed signature
+takes 7,816 bytes, so 67 fit in 512 KiB, and the check budget allows the
+same number of checks.
+
+## Signature operation count
+
+The legacy counter stops at the large pushes of a PQ input script and
+reads the PQ checking opcodes as unknown, so it cannot be used. The count
+defined here is an upper bound on the checks a spend can run: a body has no
+loops, so it cannot run more checks than it has checking opcodes, and it
+cannot run more than its budget. A 2-of-20 with two signatures counts 2.
+
+## Fees
+
+A PQ input is almost entirely signature, so the existing size rule of ZIP
+317 already charges for it, and the cost falls on whoever spends the
+output and not on whoever pays it. A PQ output is 42 bytes against 34 for
+P2PKH.
+
+## Unified Address receiver
+
+The receiver lets a recipient add a PQ destination to an address already
+published. Senders that implement this ZIP pay it, and every other sender
+keeps paying another receiver of the same address, so no address is
+reissued and no sender has to upgrade first. This is why the receiver is
+allowed beside a P2PKH or P2SH receiver.
+
+It ranks above the legacy transparent receivers because it is stronger
+authorization, and below the shielded receivers because it is transparent:
+a shielded payment is private now, while a PQ transparent payment is
+public permanently.
+
+Publishing a PQ receiver beside an ECDSA receiver does not by itself
+protect the recipient, since funds paid to the ECDSA receiver remain
+ECDSA-authorized. The benefit is to build up senders that can pay PQ
+before recipients stop offering ECDSA.
+
+The scheme is identified by the typecode and not by a field inside the
+receiver's data, because ZIP 316's handling of unknown receivers works on
+typecodes. The experimental typecode range was not used for the provisional
+value because the shared ZIP 316 test vectors use those values for their
+unknown-receiver cases.
+
+A receiver cannot appear in a viewing key because a hash-based public key
+cannot be derived without the secret that generates it. There is no
+counterpart of an extended public key from which further addresses could
+be produced.
+
+
+# Deployment
+
+This ZIP is not yet scheduled for a network upgrade. PQ inputs and outputs
+exist only in v7 transactions, so $\mathsf{PQActivationHeight}$ on any
+network MUST be at or after the activation height of the network upgrade
+that introduces the v7 transaction format [^zip-0248] on that network.
+
+The intent is to activate with that upgrade, so that the two PQ lists are
+part of variant 0 of the transparent bundle from its first use.
+
+The signature scheme this ZIP integrates has had no independent security
+review yet [^draft-bonsai]. Deployment of this ZIP depends on that review.
+
+
+# Reference implementation
+
+* Transaction encoding, digests, PQ script evaluation and the Unified
+  Address receiver: zakura-core/common pull request 724 [^impl-common].
+* Consensus rules, coin kinds, signature operation counting and relay
+  policy on Regtest: zakura-core/zakura pull request 2186 [^impl-zakura].
+
+Both are at the commits cited. They differ from this specification in one
+respect: they predate the move of `lock_time` into the transparent bundle
+in ZIP 248, so they carry `lock_time` in the transaction header and do not
+include it in the transparent effects digest. Their transaction
+identifiers therefore do not yet match this specification, and this draft
+includes no transaction test vectors.
+
+
+# References
+
+[^BCP14]: [Information on BCP 14 — "RFC 2119: Key words for use in RFCs to Indicate Requirement Levels" and "RFC 8174: Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words"](https://www.rfc-editor.org/info/bcp14)
+
+[^protocol]: [Zcash Protocol Specification, Version 2026.8.0 [NU6.3] or later](protocol/protocol.pdf)
+
+[^protocol-txnconsensus]: [Zcash Protocol Specification, Version 2026.8.0 [NU6.3]. Section 7.1.2: Transaction Consensus Rules](protocol/protocol.pdf#txnconsensus)
+
+[^protocol-blockheader]: [Zcash Protocol Specification, Version 2026.8.0 [NU6.3]. Block Header Encoding and Consensus](protocol/protocol.pdf#blockheader)
+
+[^draft-bonsai]: [Draft ZIP: Bonsai: A Post-Quantum Transparent Signature Scheme](draft-valargroup-post-quantum-transparent-signature.md)
+
+[^zip-0248]: [ZIP 248: Extensible Transaction Format](zip-0248.rst)
+
+[^zip-0316]: [ZIP 316: Unified Addresses and Unified Viewing Keys](zip-0316.rst)
+
+[^zip-0317]: [ZIP 317: Proportional Transfer Fee Mechanism](zip-0317.rst)
+
+[^bip-0016]: [BIP 16: Pay to Script Hash](https://github.com/bitcoin/bips/blob/master/bip-0016.mediawiki)
+
+[^bip-0065]: [BIP 65: OP_CHECKLOCKTIMEVERIFY](https://github.com/bitcoin/bips/blob/master/bip-0065.mediawiki)
+
+[^bip-0342]: [BIP 342: Validation of Taproot Scripts](https://github.com/bitcoin/bips/blob/master/bip-0342.mediawiki)
+
+[^FIPS180]: [FIPS 180-4: Secure Hash Standard (SHS). National Institute of Standards and Technology, August 2015.](https://csrc.nist.gov/pubs/fips/180-4/upd1/final)
+
+[^impl-common]: [zakura-core/common pull request 724, "feat(transparent): add post-quantum transparent outputs and their address", commit 2c4b4f6.](https://github.com/zakura-core/common/pull/724/commits/2c4b4f6bd1cb48423292a9aa49b1eb3ff5a4d375)
+
+[^impl-zakura]: [zakura-core/zakura pull request 2186, "feat(pq): validate dedicated post-quantum transparent outputs", commit a88e17e.](https://github.com/zakura-core/zakura/pull/2186/commits/a88e17e91a8111eed428e245bd598bb2075eadf6)
