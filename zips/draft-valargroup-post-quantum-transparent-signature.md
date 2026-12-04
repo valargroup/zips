@@ -120,7 +120,8 @@ in under 15 seconds (see "Rationale").
 
 * Zcash protocol integration, to be covered by a separate ZIP: transaction
   formats, scripts or address encodings, fees and limits, and derivation of
-  keys from a wallet's seed phrase.
+  keys from a wallet's seed phrase. The one exception is the Unified
+  Address receiver typecode (see "Unified Address receiver").
 
 # Overview of the construction
 
@@ -593,6 +594,39 @@ There are no headers, length prefixes, optional fields or trailing bytes.
 | 7,492–7,812 | Layer 2: 16 siblings |
 
 The size is $20 + 20k(a + 1) + d(4 + 20\ell) + 20h = 20 + 3{,}960 + 3{,}192 + 640 = 7{,}812$.
+
+## Unified Address receiver
+
+This section assigns a ZIP 316 [^zip-0316] typecode to a Bonsai receiver, so
+that a Unified Address can name a Bonsai destination. ZIP 316 takes
+additions to its typecode registry from 2xxx-series ZIPs. The ZIP Editors
+add the entry below to that registry when this ZIP reaches Proposed status;
+until then the typecode is provisional.
+
+| Typecode | Description                                           | R0   | R2 zu | R2 tu |
+|----------|-------------------------------------------------------|------|-------|-------|
+| 0x04     | Post-quantum transparent, Bonsai (format 0, scheme 1) | open | ❌    | ✅    |
+
+* **Data.** The data is the 32-byte commitment of the post-quantum output
+  that pays the receiver: SHA-256 of the output's spending script, as the
+  integration ZIP defines it. Consumers MUST reject a receiver whose data
+  is any other length.
+* **It is a transparent Item.** A Revision 2 Unified Address that contains
+  it MUST use the `tu` prefix, and it may be the only receiver there. A
+  `zu` address MUST NOT contain it.
+* **It is not a viewing key Item.** A Unified Full Viewing Key or Unified
+  Incoming Viewing Key MUST NOT contain typecode 0x04. The receiver is a
+  commitment to a script, from which no viewing key can be derived.
+* **It may accompany a P2PKH or a P2SH receiver.** The existing rule that
+  P2PKH and P2SH do not appear together is unchanged.
+* **Preference order:** Orchard, Sapling, this receiver, P2SH, P2PKH. A
+  Bonsai receiver is stronger authorization than legacy transparent, and it
+  is transparent, so it ranks below both shielded pools.
+
+Open question for the ZIP Editors: may a Revision 0 Unified Address carry
+this receiver beside a shielded receiver? Revision 0 lists its transparent
+typecodes by number (0x00 and 0x01). If the answer is no, a Unified Address
+with this receiver is always a Revision 2 `tu` address.
 
 
 # Deployment
@@ -1134,6 +1168,8 @@ The Bonsai repository [^Bonsai-code] holds a Rust implementatin with reference t
 [^BCP14]: [Information on BCP 14 — "RFC 2119: Key words for use in RFCs to Indicate Requirement Levels" and "RFC 8174: Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words"](https://www.rfc-editor.org/info/bcp14)
 
 [^protocol]: [Zcash Protocol Specification, Version 2025.6.2 [NU6.1] or later](protocol/protocol.pdf)
+
+[^zip-0316]: [ZIP 316: Unified Addresses and Unified Viewing Keys](zip-0316.rst)
 
 [^zip-2005]: [ZIP 2005: Ironwood Quantum Recoverability](zip-2005.md)
 
