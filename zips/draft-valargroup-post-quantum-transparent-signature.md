@@ -614,9 +614,10 @@ until then the typecode is provisional.
 * **It is a transparent Item.** A Revision 2 Unified Address that contains
   it MUST use the `tu` prefix, and it may be the only receiver there. A
   `zu` address MUST NOT contain it.
-* **It is not a viewing key Item.** A Unified Full Viewing Key or Unified
-  Incoming Viewing Key MUST NOT contain typecode 0x04. The receiver is a
-  commitment to a script, from which no viewing key can be derived.
+* **Viewing keys.** This proposal defines the Bonsai payment receiver. A
+  follow-up proposal will specify how wallets export and import Bonsai
+  viewing information in Unified Full Viewing Keys and Unified Incoming
+  Viewing Keys.
 * **No other transparent receiver.** A Unified Address that contains a
   Bonsai receiver MUST NOT contain another transparent receiver; in
   particular, it MUST NOT contain P2PKH (0x00) or P2SH (0x01). Consumers
