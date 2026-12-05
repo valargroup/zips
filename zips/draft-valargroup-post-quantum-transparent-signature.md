@@ -636,8 +636,10 @@ supplies the 8-byte little-endian payment value.
   (0x04) MUST contain exactly one Bonsai receiver. It may also contain one
   Orchard-protocol receiver (0x03), which pays into the Ironwood pool
   [^zip-2005] after NU6.3. Consumers that recognize Bonsai MUST reject a
-  Bonsai-bearing Unified Address containing any other receiver, including
-  P2PKH (0x00), P2SH (0x01), Sapling (0x02), or an unknown receiver.
+  Bonsai-bearing Unified Address containing any other receiver item,
+  including P2PKH (0x00), P2SH (0x01), Sapling (0x02), or an unrecognized
+  non-metadata receiver item. Permitted ZIP 316 metadata items are evaluated
+  independently under ZIP 316.
 * **Preference order.** Sapling, P2SH, and P2PKH cannot accompany a Bonsai
   receiver and are excluded. For a valid mixed address containing both a
   Bonsai receiver and an Orchard-protocol (Ironwood) receiver, the proposed
@@ -645,10 +647,21 @@ supplies the 8-byte little-endian payment value.
   senders that support only one paying the receiver they support; this
   priority remains open for review.
 
-Open question for the ZIP Editors: may a Revision 0 Unified Address carry
-this receiver beside an Orchard-protocol receiver? Revision 0 lists its
-transparent typecodes by number (0x00 and 0x01). If the answer is no, a
-Unified Address with this receiver is always a Revision 2 `tu` address.
+Open questions for the ZIP Editors:
+
+* May a Revision 0 Unified Address carry this receiver beside an
+  Orchard-protocol receiver? Revision 0 lists its transparent typecodes by
+  number (0x00 and 0x01). If the answer is no, a Unified Address with this
+  receiver is always a Revision 2 `tu` address.
+* Rejecting unrecognized receiver items alongside Bonsai requires an
+  explicit exception to ZIP 316's rule in "Requirements for both Unified
+  Addresses and Unified Viewing Keys" (*"With the exception of
+  MUST-understand Metadata Items, Consumers MUST ignore constituent Items
+  with Typecodes they do not recognise"*). Should ZIP 316 record a Bonsai
+  exception in that section, or should Consumers ignore unrecognized
+  non-MUST-understand items for forward compatibility and reject only
+  recognized forbidden receivers (P2PKH, P2SH, Sapling, and other
+  transparent receiver types)?
 
 ### Incoming viewing key item
 
