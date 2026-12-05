@@ -2,6 +2,8 @@
     Title: Post-Quantum Transparent Outputs
     Owners: Dev Ojha <dev@valargroup.dev>
             Roman Akhtariev <roman@valargroup.dev>
+            Adam Tucker <adamleetucker@outlook.com>
+            Evan Forbes <evan@valargroup.dev>
     Status: Draft
     Category: Consensus / Wallet
     Created: Pending submission
