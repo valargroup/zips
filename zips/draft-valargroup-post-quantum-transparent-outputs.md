@@ -196,8 +196,8 @@ checks that the body hashes to the commitment and runs it.
 | $\mathsf{MaxStackBytes}$ | 1,048,576 | Largest total size of the items on both stacks (1 MiB) |
 | $\mathsf{PQActivationHeight}$ | to be decided | See [Deployment] |
 
-`OP_CHECKBONSAISIG` is the opcode `0xba`, `OP_CHECKBONSAISIGVERIFY` is
-`0xbb` and `OP_CHECKBONSAISIGADD` is `0xbc`. These are the **PQ checking
+`OP_CHECKPQSIG` is the opcode `0xba`, `OP_CHECKPQSIGVERIFY` is
+`0xbb` and `OP_CHECKPQSIGADD` is `0xbc`. These are the **PQ checking
 opcodes**.
 
 $\mathsf{SHA256}$ is the hash function of FIPS 180-4 [^FIPS180].
@@ -537,9 +537,9 @@ on top:
 
 | Opcode | Stack before | Stack after |
 |--------|--------------|-------------|
-| `OP_CHECKBONSAISIG` | `sig` `pk` | `result` |
-| `OP_CHECKBONSAISIGVERIFY` | `sig` `pk` | |
-| `OP_CHECKBONSAISIGADD` | `sig` `n` `pk` | `n'` |
+| `OP_CHECKPQSIG` | `sig` `pk` | `result` |
+| `OP_CHECKPQSIGVERIFY` | `sig` `pk` | |
+| `OP_CHECKPQSIGADD` | `sig` `n` `pk` | `n'` |
 
 Each first evaluates the check of `sig` against `pk`:
 
@@ -563,11 +563,11 @@ or the spend is invalid.
 
 Then:
 
-* `OP_CHECKBONSAISIG` pushes the result of the check: the byte `0x01` if
+* `OP_CHECKPQSIG` pushes the result of the check: the byte `0x01` if
   true, and an empty item if false.
-* `OP_CHECKBONSAISIGVERIFY` pushes nothing. The spend is invalid if the
+* `OP_CHECKPQSIGVERIFY` pushes nothing. The spend is invalid if the
   check is false.
-* `OP_CHECKBONSAISIGADD` reads `n` as a number of at most four bytes and
+* `OP_CHECKPQSIGADD` reads `n` as a number of at most four bytes and
   pushes $n + 1$ if the check is true, and $n$ if it is false.
 
 ### Check budget
@@ -645,7 +645,7 @@ The single-key body for a Bonsai public key $\mathsf{pk}$ is the 42 bytes
 
 $\mathtt{0x28} \,\|\, \mathsf{pk} \,\|\, \mathtt{0xba}$
 
-that is, a push of the 40-byte key followed by `OP_CHECKBONSAISIG`.
+that is, a push of the 40-byte key followed by `OP_CHECKPQSIG`.
 
 A wallet that issues a PQ address for a key it derives, and keeps no
 record of the body besides the key, MUST commit to the single-key body of
@@ -660,10 +660,10 @@ bytes).
 A wallet MAY commit to any other body, such as a threshold of several
 keys. A wallet that does so is responsible for keeping the body, without
 which the output cannot be spent. A k-of-n threshold is written with
-`OP_CHECKBONSAISIGADD`. For example, a 2-of-3 over keys A, B and C is
+`OP_CHECKPQSIGADD`. For example, a 2-of-3 over keys A, B and C is
 
 ```
-<A> OP_CHECKBONSAISIG <B> OP_CHECKBONSAISIGADD <C> OP_CHECKBONSAISIGADD OP_2 OP_NUMEQUAL
+<A> OP_CHECKPQSIG <B> OP_CHECKPQSIGADD <C> OP_CHECKPQSIGADD OP_2 OP_NUMEQUAL
 ```
 
 spent with one argument per key, in reverse order of the keys, each either
@@ -976,6 +976,11 @@ either alone. Supporting that safely needs either a composite scheme with
 its own scheme number or an analysis of every branch of a script, and is
 left to a later proposal.
 
+The opcodes are named for post-quantum checks, not for Bonsai, so that they
+stay general. A later scheme can reuse them under its own scheme number,
+including a composite scheme whose check requires signatures under more
+than one algorithm, without new opcodes or a rename.
+
 ## Bounding verification work
 
 The size of a signature limits how many fit in a block. That bounds
@@ -995,7 +1000,7 @@ producer may include any transaction that satisfies consensus.
 
 Three rules remove this:
 
-* `OP_CHECKBONSAISIGADD` replaces multisig, as `OP_CHECKSIGADD` does in
+* `OP_CHECKPQSIGADD` replaces multisig, as `OP_CHECKSIGADD` does in
   BIP 342 [^bip-0342]. Each signature is paired with its key by position,
   so a k-of-n runs exactly k checks.
 * A non-empty signature that fails makes the spend invalid. Only an empty
@@ -1131,10 +1136,12 @@ They differ from this specification in the following respects:
   the scheme byte to the data.
 * The Unified Incoming Viewing Key item is not implemented. zakura-core/common
   reads typecode `0x04` in a viewing key as an unknown item.
+* zakura-core/common names the PQ checking opcodes `OP_CHECKBONSAISIG`,
+  `OP_CHECKBONSAISIGVERIFY` and `OP_CHECKBONSAISIGADD`, with the same byte
+  values.
 * zakura-core/zakura pull request 2186 still carries `lock_time` in the
   transaction header, so its transaction identifiers do not yet match this
-  specification. It also names the PQ checking opcodes `OP_CHECKPQSIG`,
-  `OP_CHECKPQSIGVERIFY` and `OP_CHECKPQSIGADD`, with the same byte values.
+  specification.
 * Its relay policy limits a PQ input script to 15,632 bytes, not the
   127,243 bytes of [Relay policy]. zakura-core/zakura pull request 2897
   makes this change.
