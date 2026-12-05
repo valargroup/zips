@@ -227,7 +227,8 @@ is spent.
 PQ inputs and outputs are part of the transparent bundle of a v7
 transaction, `bundleType = 0` with `bundleVariant = 0`, defined in the
 "Transparent Bundle" section of ZIP 248 [^zip-0248]. This section amends
-that definition. Transactions of other versions cannot contain PQ inputs or
+that definition, and assumes ZIP 248 adopts the amendment before variant 0
+is final. Transactions of other versions cannot contain PQ inputs or
 outputs.
 
 ### Effecting data
@@ -419,7 +420,9 @@ of the `value` (8-byte signed little-endian), `format`, `scheme` and
 
 The `amounts_sig_digest` and `scriptpubkeys_sig_digest` of ZIP 248 (S.3 and
 S.4) are unchanged. They cover the coins spent by the legacy transparent
-inputs only.
+inputs only. Other signers commit to the spent PQ coins through the
+transaction identifier, which covers their outpoints and the transparent
+value pool delta.
 
 The digest does not depend on a hash type. It commits to the whole
 transaction through the transaction identifier.
@@ -751,18 +754,6 @@ script of 15,763 bytes, which allows two checks, and counts 15,808 bytes or
 
 ## Open questions
 
-* **The transparent bundle layout.** The two PQ lists are proposed for
-  variant 0 of the transparent bundle and are not yet accepted by the
-  owners of ZIP 248. The position of the lists and of `pq_effects_digest`
-  relative to `lock_time` follows from that. If variant 0 is finalized
-  without them, PQ inputs and outputs would need a bundle type of their
-  own, since a later variant of the transparent bundle would hide legacy
-  outputs from software that knows only variant 0.
-* **Commitment of other signers to spent PQ coins.** Only signatures of PQ
-  inputs commit to the values of the PQ coins a transaction spends. Legacy
-  and shielded signers commit to them through the transaction identifier,
-  which covers the PQ outpoints and the transparent value pool delta, and
-  not through `amounts_sig_digest`.
 * **Limits.** $\mathsf{MaxInputScriptBytes}$ was chosen as room for about
   sixty signers and is not derived from a block-level bound.
   $\mathsf{MaxArgumentBytes}$ is the size of one Bonsai signature and its
