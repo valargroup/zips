@@ -608,6 +608,10 @@ until then the typecode is provisional.
 |----------|-------------------------------------------------------|------|-------|-------|
 | 0x04     | Post-quantum transparent, Bonsai (format 0, scheme 1) | open | ❌    | ✅    |
 
+The R0 and R2 columns cover Unified Addresses. Typecode 0x04 is also
+permitted in a Revision 2 UIVK (see "Incoming viewing key item"). It is not
+permitted in a UFVK until a follow-up proposal defines UFVK semantics.
+
 When a sender selects provisional UA typecode `0x04`, it MUST write format
 byte `0x00` and scheme byte `0x01` (Bonsai) into the post-quantum output, as
 specified in the outputs integration ZIP [^pq-outputs-zip]. It MUST copy the
@@ -673,6 +677,15 @@ $[c_0, c_1, \dots, c_{N-1}]$, framed using ZIP 316's CompactSize typecode
 and payload length fields with no separate count field. Consumers MUST
 reject an empty payload or any payload whose byte length is not a multiple
 of 32.
+
+A UIVK that contains the Bonsai item MAY also contain one Orchard IVK item
+(0x03) and metadata items. It MUST NOT contain any other data item,
+including P2PKH (0x00), P2SH (0x01), Sapling (0x02), or an unrecognized
+data item. Consumers that recognize Bonsai MUST reject a UIVK that violates
+this rule. ZIP 316 derives one receiver from each item of a UIVK, so this
+rule ensures that every Unified Address derived from it satisfies "Allowed
+receivers". The unrecognized-item question under "Unified Address receiver"
+applies here as well.
 
 When deriving a Unified Address from a UIVK at diversifier index $j$ (see
 ZIP 316, "Deriving a Unified Address from a UIVK" [^zip-0316]):
