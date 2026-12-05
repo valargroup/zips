@@ -786,7 +786,12 @@ implementations SHOULD follow unless they have reason not to.
 
 * A PQ input is standard only if its body runs at most 15 checks, counted
   as in [Signature operation count], and its input script is at most
-  15,632 bytes, twice the size of a pushed signature.
+  127,243 bytes: fifteen pushed signatures of 7,816 bytes and a pushed body
+  of $\mathsf{MaxBodyBytes}$ bytes, which takes 10,003. A threshold of up to
+  15 signers is therefore standard.
+* The limit of 4,000 signature operations per standard transaction applies
+  as it does today, with each PQ input counted as in
+  [Signature operation count].
 * The legacy limits on the size of an input script, and the requirement
   that it be push-only, are not applied to a PQ input, which
   [Spending a PQ output] already constrains.
