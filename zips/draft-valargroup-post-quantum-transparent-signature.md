@@ -120,8 +120,9 @@ in under 15 seconds (see "Rationale").
 
 * Zcash protocol integration, to be covered by a separate ZIP: transaction
   formats, scripts or address encodings, fees and limits, and derivation of
-  keys from a wallet's seed phrase. The one exception is the Unified
-  Address receiver typecode (see "Unified Address receiver").
+  keys from a wallet's seed phrase. The exceptions are the Unified Address
+  receiver typecode and its Unified Incoming Viewing Key item (see "Unified
+  Address receiver").
 
 # Overview of the construction
 
