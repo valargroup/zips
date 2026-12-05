@@ -47,7 +47,7 @@ described in the Zcash Protocol Specification [^protocol].
 
 # Abstract
 
-This ZIP proposes an opt-in transparent output that is spent with a
+This ZIP proposes a post-quantum transparent output that is spent with a
 hash-based signature in place of ECDSA. It specifies how the Bonsai
 signature scheme [^draft-bonsai] is integrated into the Zcash protocol.
 
