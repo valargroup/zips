@@ -627,10 +627,11 @@ supplies the 8-byte little-endian payment value.
 * **It is a transparent Item.** A Revision 2 Unified Address that contains
   it MUST use the `tu` prefix, and it may be the only receiver there. A
   `zu` address MUST NOT contain it.
-* **Viewing keys.** This proposal defines the Bonsai payment receiver. A
-  follow-up proposal will specify how wallets export and import Bonsai
-  viewing information in Unified Full Viewing Keys and Unified Incoming
-  Viewing Keys.
+* **Viewing keys.** A Revision 2 Unified Incoming Viewing Key (UIVK) may
+  carry Bonsai receiver commitments under typecode 0x04 (see "Incoming
+  viewing key item"). Unified Full Viewing Key (UFVK) semantics, including
+  change receivers and deriving a UIVK from a UFVK, are left to a follow-up
+  proposal.
 * **Allowed receivers.** A Unified Address that contains a Bonsai receiver
   (0x04) MUST contain exactly one Bonsai receiver. It may also contain one
   Orchard-protocol receiver (0x03), which pays into the Ironwood pool
@@ -648,6 +649,34 @@ Open question for the ZIP Editors: may a Revision 0 Unified Address carry
 this receiver beside an Orchard-protocol receiver? Revision 0 lists its
 transparent typecodes by number (0x00 and 0x01). If the answer is no, a
 Unified Address with this receiver is always a Revision 2 `tu` address.
+
+### Incoming viewing key item
+
+To support watch-only wallets, a Revision 2 Unified Incoming Viewing Key
+(UIVK) [^zip-0316] may include one item with provisional typecode `0x04`.
+Its payload is one or more 32-byte Bonsai script commitments concatenated in
+full, framed using ZIP 316's CompactSize typecode and payload length fields
+with no separate count field. Consumers MUST reject an empty payload or any
+payload whose byte length is not a multiple of 32.
+
+For two receivers, the item bytes before ZIP 316 wrapping are:
+
+```text
+04 | 40 | <32-byte commitment A> | <32-byte commitment B>
+```
+
+Here `40` (hexadecimal) is 64 payload bytes. Because Bonsai key derivation
+is all-hardened, an importing watch-only wallet can monitor the exported
+commitments (A and B) without spending keys, but cannot derive subsequent
+receivers (such as C). When the signer issues new receivers, it exports an
+updated list; on reimport for the same account, the wallet SHOULD add any
+new commitments while continuing to watch earlier ones, and reimporting the
+same list is idempotent.
+
+Open questions: before merge, specify how a wallet selects a listed
+commitment when deriving a payment address from a UIVK. Unified Full Viewing
+Key (UFVK) semantics, including change receivers and deriving a UIVK from a
+UFVK, are tracked separately.
 
 
 # Deployment
