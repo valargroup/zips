@@ -618,20 +618,23 @@ until then the typecode is provisional.
   follow-up proposal will specify how wallets export and import Bonsai
   viewing information in Unified Full Viewing Keys and Unified Incoming
   Viewing Keys.
-* **No other transparent receiver.** A Unified Address that contains a
-  Bonsai receiver MUST NOT contain another transparent receiver; in
-  particular, it MUST NOT contain P2PKH (0x00) or P2SH (0x01). Consumers
-  that recognize Bonsai MUST reject a Unified Address containing a
-  forbidden combination. It may still accompany an Orchard-protocol
-  (Ironwood [^zip-2005]) receiver.
-* **Preference order:** Orchard, Sapling, this receiver, P2SH, P2PKH. A
-  Bonsai receiver is stronger authorization than legacy transparent, and it
-  is transparent, so it ranks below both shielded pools.
+* **Allowed receivers.** A Unified Address that contains a Bonsai receiver
+  (0x04) MUST contain exactly one Bonsai receiver. It may also contain one
+  Orchard-protocol receiver (0x03), which pays into the Ironwood pool
+  [^zip-2005] after NU6.3. Consumers that recognize Bonsai MUST reject a
+  Bonsai-bearing Unified Address containing any other receiver, including
+  P2PKH (0x00), P2SH (0x01), Sapling (0x02), or an unknown receiver.
+* **Preference order.** Sapling, P2SH, and P2PKH cannot accompany a Bonsai
+  receiver and are excluded. For a valid mixed address containing both a
+  Bonsai receiver and an Orchard-protocol (Ironwood) receiver, the proposed
+  sender priority is Bonsai first when the sender supports both, with
+  senders that support only one paying the receiver they support; this
+  priority remains open for review.
 
 Open question for the ZIP Editors: may a Revision 0 Unified Address carry
-this receiver beside a shielded receiver? Revision 0 lists its transparent
-typecodes by number (0x00 and 0x01). If the answer is no, a Unified Address
-with this receiver is always a Revision 2 `tu` address.
+this receiver beside an Orchard-protocol receiver? Revision 0 lists its
+transparent typecodes by number (0x00 and 0x01). If the answer is no, a
+Unified Address with this receiver is always a Revision 2 `tu` address.
 
 
 # Deployment
