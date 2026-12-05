@@ -112,7 +112,7 @@ The integration has three goals beyond carrying a larger signature:
 * A wallet that follows the single-key body of this ZIP uses one key per
   address. Outputs paid to the same address are linked by their identical
   commitment, as outputs to one legacy address are.
-* A Unified Incoming Viewing Key that carries PQ commitments lets its
+* A Unified Incoming Viewing Key that carries PQ receivers lets its
   holder recognize every payment to those receivers, and links them as
   belonging to one account. The payments themselves are already public.
 * Bonsai signatures can reveal, after a few signatures from one key, which
@@ -686,18 +686,21 @@ Until then the typecode is provisional.
 
 | Typecode | Description | R0 | R2 `zu` | R2 `tu` |
 |----------|-------------|----|---------|---------|
-| `0x04` | Post-quantum transparent, format 0, scheme 1 (Bonsai) | open | no | yes |
+| `0x04` | Post-quantum pay-to-script-hash, format 0 | open | no | yes |
 
 The R0 and R2 columns cover Unified Addresses. Typecode `0x04` is also
 permitted in a Revision 2 Unified Incoming Viewing Key (UIVK), as specified
 in [Unified Incoming Viewing Key item]. It is not permitted in a Unified
 Full Viewing Key (UFVK).
 
-* **Data.** The data is the 32-byte `commitment` of the PQ output that pays
-  the receiver. Consumers MUST reject a receiver with this typecode whose
-  data is any other length.
-* **One typecode per defined pair.** The typecode implies the format and
-  the scheme. A later format or scheme takes a typecode of its own.
+* **Data.** The data is 33 bytes: the `scheme` byte and then the 32-byte
+  `commitment` of the PQ output that pays the receiver. Consumers MUST
+  reject a receiver with this typecode whose data is any other length.
+  Consumers MUST NOT reject a receiver because they do not know its scheme.
+* **One typecode per format.** The typecode implies format 0, and the data
+  names the scheme. A scheme defined later in format 0 uses this typecode.
+  A later format, which changes the encoding of the output a sender writes,
+  takes a typecode of its own.
 * **It is a transparent Item.** A Revision 2 Unified Address that contains
   it MUST use the `tu` prefix, and it MAY be the only receiver there. A
   `zu` address MUST NOT contain it.
@@ -713,27 +716,33 @@ Full Viewing Key (UFVK).
   only one of them pays that one.
 
 A sender that selects this receiver MUST pay it with a PQ output of
-format 0 and scheme 1, and MUST copy the receiver's data into the output's
-`commitment` unchanged:
+format 0, and MUST copy the receiver's `scheme` and `commitment` into the
+output unchanged:
 
 ```
-Decoded receiver Item   04 | 20 | commitment[32]
-Encoded PQ output       value[8] | 00 | 01 | commitment[32]
+Decoded receiver Item   04 | 21 | scheme | commitment[32]
+Encoded PQ output       value[8] | 00 | scheme | commitment[32]
 ```
 
-Here `20` (hexadecimal) is the length of the receiver data, and the sender
-supplies the value of the payment. A sender that does not implement this
-ZIP treats the receiver as an unknown Item, as ZIP 316 specifies, and pays
-the Orchard receiver if the address has one.
+Here `21` (hexadecimal) is the length of the receiver data, and the sender
+supplies the value of the payment. The sender does not need to know the
+scheme: it builds the same output, with the same size and fee, for every
+scheme. If the pair of format 0 and the receiver's scheme is not defined
+at the height of the payment, the transaction is invalid under [PQ outputs]
+and is rejected without loss of funds. A sender that does not implement
+this ZIP treats the receiver as an unknown Item, as ZIP 316 specifies, and
+pays the Orchard receiver if the address has one.
 
 ### Unified Incoming Viewing Key item
 
 So that a watch-only wallet can find the payments to a set of PQ
 receivers, a Revision 2 UIVK [^zip-0316] MAY include one item with
-typecode `0x04`. Its data is $N \geq 1$ concatenated 32-byte commitments
-$c_0 \,\|\, c_1 \,\|\, \cdots \,\|\, c_{N-1}$, framed by the typecode and
-length fields of ZIP 316, with no separate count. Consumers MUST reject an
-item with empty data, or with data whose length is not a multiple of 32.
+typecode `0x04`. Its data is $N \geq 1$ concatenated 33-byte entries
+$e_0 \,\|\, e_1 \,\|\, \cdots \,\|\, e_{N-1}$, each the data of one PQ
+receiver: a `scheme` byte and a 32-byte `commitment`. The entries are
+framed by the typecode and length fields of ZIP 316, with no separate
+count. Consumers MUST reject an item with empty data, or with data whose
+length is not a multiple of 33.
 
 A UIVK that contains this item MAY also contain one Orchard incoming
 viewing key item (typecode `0x03`) and Metadata Items. It MUST NOT contain
@@ -747,35 +756,35 @@ When a Unified Address is derived from the UIVK at diversifier index $j$
 (ZIP 316, "Deriving a Unified Address from a UIVK" [^zip-0316]):
 
 * **Index mapping.** The index $j$ is valid for this item if and only if
-  $0 \leq j < N$. Derivation then selects $c_j$ as the PQ receiver, the
-  Item `04 | 20 | c_j`.
+  $0 \leq j < N$. Derivation then selects $e_j$ as the PQ receiver, the
+  Item `04 | 21 | e_j`.
 * **List exhaustion.** An index $j \geq N$ is invalid for this item.
   Consumers MUST NOT derive a PQ receiver, or a Unified Address containing
   one, at such an index until the holder of the keys exports a UIVK whose
   list covers it.
 * **Append-only re-exports.** A watch-only wallet can watch only the
-  commitments it was given, and cannot derive further ones. When the holder
+  receivers it was given, and cannot derive further ones. When the holder
   of the keys exports an updated UIVK for the same account, it MUST keep
-  every earlier commitment at its index and append new commitments at the
-  end. On reimport for the same account, a wallet MUST reject a UIVK whose
-  list changes a commitment at an index it already knows, and SHOULD add
-  any new commitments while continuing to watch the earlier ones.
-  Reimporting the same list changes nothing.
+  every earlier entry at its index and append new entries at the end. On
+  reimport for the same account, a wallet MUST reject a UIVK whose list
+  changes an entry at an index it already knows, and SHOULD add any new
+  entries while continuing to watch the earlier ones. Reimporting the same
+  list changes nothing.
 
-For example, let $A$, $B$ and $C$ be three distinct commitments. Two
+For example, let $A$, $B$ and $C$ be three distinct 33-byte entries. Two
 wallets that import the first export and then the second derive the same
 receivers at every index:
 
 ```
-First export (N = 2):    04 | 40 | A | B
-  index 0  ->  04 | 20 | A
-  index 1  ->  04 | 20 | B
+First export (N = 2):    04 | 42 | A | B
+  index 0  ->  04 | 21 | A
+  index 1  ->  04 | 21 | B
   index 2  ->  invalid (list exhausted)
 
-Second export (N = 3):   04 | 60 | A | B | C
-  index 0  ->  04 | 20 | A   (unchanged)
-  index 1  ->  04 | 20 | B   (unchanged)
-  index 2  ->  04 | 20 | C
+Second export (N = 3):   04 | 63 | A | B | C
+  index 0  ->  04 | 21 | A   (unchanged)
+  index 1  ->  04 | 21 | B   (unchanged)
+  index 2  ->  04 | 21 | C
 ```
 
 UFVK semantics, including change receivers and the derivation of a UIVK
@@ -1068,17 +1077,27 @@ pay either receiver cannot pay the address, which is the intended outcome.
 Orchard ranks above the PQ receiver because a shielded payment is private
 now, while a PQ transparent payment is public permanently.
 
-The scheme is identified by the typecode and not by a field inside the
-receiver's data, because ZIP 316's handling of unknown receivers works on
-typecodes. The experimental typecode range was not used for the provisional
+A typecode distinguishes receivers that a sender must pay differently.
+Paying this receiver means writing a PQ output and copying bytes into it,
+and that is the same for every scheme: the sender never signs with the
+scheme or runs the body, and the output's size, fee and dust threshold do
+not depend on it. The scheme is therefore part of the receiver's data, as
+the contents of a redeem script are invisible to a sender paying a P2SH
+receiver. A wallet that can pay typecode `0x04` can pay a scheme defined
+later without an update, and the rule that an undefined pair invalidates
+the transaction that creates it makes a mistaken or premature scheme byte
+fail before any funds move. A later format changes the encoding of the
+output a sender writes, so it takes a new typecode.
+
+The experimental typecode range was not used for the provisional
 value because the shared ZIP 316 test vectors use those values for their
 unknown-receiver cases.
 
-A viewing key item for PQ receivers is a list of commitments, not a key.
+A viewing key item for PQ receivers is a list of receivers, not a key.
 A hash-based public key cannot be derived without the secret that generates
 it, so there is no counterpart of an extended public key from which a
 watch-only wallet could produce further receivers. The holder of the keys
-therefore exports the commitments themselves, and a later export extends
+therefore exports the receivers themselves, and a later export extends
 the list. Keeping earlier entries at their indices means two wallets that
 import the same exports agree on every address they derive.
 
@@ -1107,6 +1126,9 @@ review yet [^draft-bonsai]. Deployment of this ZIP depends on that review.
 
 They differ from this specification in the following respects:
 
+* zakura-core/common encodes the receiver's data as the 32-byte commitment
+  alone, with the scheme implied by the typecode. This specification adds
+  the scheme byte to the data.
 * The Unified Incoming Viewing Key item is not implemented. zakura-core/common
   reads typecode `0x04` in a viewing key as an unknown item.
 * zakura-core/zakura pull request 2186 still carries `lock_time` in the
