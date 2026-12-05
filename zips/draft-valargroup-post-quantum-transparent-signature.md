@@ -607,6 +607,19 @@ until then the typecode is provisional.
 |----------|-------------------------------------------------------|------|-------|-------|
 | 0x04     | Post-quantum transparent, Bonsai (format 0, scheme 1) | open | ❌    | ✅    |
 
+When a sender selects provisional UA typecode `0x04`, it MUST write format
+byte `0x00` and scheme byte `0x01` (Bonsai) into the post-quantum output, as
+specified in the outputs integration ZIP [^pq-outputs-zip]. It MUST copy the
+receiver's 32-byte script commitment into the output unchanged:
+
+```text
+Decoded UA receiver item   04 | 20 | commitment[32]
+Serialized PQ output       value[8, little-endian] | 00 | 01 | commitment[32]
+```
+
+Here `20` (hexadecimal) is the 32-byte receiver data length, and the sender
+supplies the 8-byte little-endian payment value.
+
 * **Data.** The data is the 32-byte commitment of the post-quantum output
   that pays the receiver: SHA-256 of the output's spending script, as the
   integration ZIP defines it. Consumers MUST reject a receiver whose data
@@ -1180,6 +1193,8 @@ The Bonsai repository [^Bonsai-code] holds a Rust implementatin with reference t
 [^zip-0316]: [ZIP 316: Unified Addresses and Unified Viewing Keys](zip-0316.rst)
 
 [^zip-2005]: [ZIP 2005: Ironwood Quantum Recoverability](zip-2005.md)
+
+[^pq-outputs-zip]: [Post-Quantum Transparent Outputs (draft ZIP, valargroup/zips PR #26)](https://github.com/valargroup/zips/pull/26)
 
 [^FIPS205]: [FIPS 205: Stateless Hash-Based Digital Signature Standard. National Institute of Standards and Technology, August 2024.](https://csrc.nist.gov/pubs/fips/205/final)
 
