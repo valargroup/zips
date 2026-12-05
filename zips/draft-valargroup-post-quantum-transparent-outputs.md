@@ -846,11 +846,8 @@ script of 15,763 bytes, which allows two checks, and counts 15,808 bytes or
   $\mathsf{MaxArgumentBytes}$ is the size of one Bonsai signature and its
   hash type, and would need to become a per-scheme value if a scheme with a
   larger signature were added.
-* **Opcode names.** The opcodes are named for Bonsai. They check the scheme
-  of the output being spent, so scheme-neutral names (`OP_CHECKPQSIG`,
-  `OP_CHECKPQSIGVERIFY`, `OP_CHECKPQSIGADD`) may fit better once a second
-  scheme exists.
-* **`OP_NOP1` to `OP_NOP10` in a body.** They are no-ops today. Rejecting
+* **`OP_NOP1` to `OP_NOP10` in a body.** They are no-ops today, and this
+  specification and the reference implementation leave them so. Rejecting
   them in a body would keep them available for later use.
 * **Coinbase PQ outputs.** Whether a coinbase transaction should be allowed
   to pay PQ outputs from activation.
@@ -1098,17 +1095,36 @@ review yet [^draft-bonsai]. Deployment of this ZIP depends on that review.
 
 # Reference implementation
 
-* Transaction encoding, digests, PQ script evaluation and the Unified
-  Address receiver: zakura-core/common pull request 724 [^impl-common].
+* Transaction encoding, digests, signing, PQ script evaluation and the
+  Unified Address receiver: the main branch of zakura-core/common
+  [^impl-common], through pull requests 765, 789, 790, 792, 796, 797, 798
+  and 806.
 * Consensus rules, coin kinds, signature operation counting and relay
   policy on Regtest: zakura-core/zakura pull request 2186 [^impl-zakura].
 
-Both are at the commits cited. They differ from this specification in one
-respect: they predate the move of `lock_time` into the transparent bundle
-in ZIP 248, so they carry `lock_time` in the transaction header and do not
-include it in the transparent effects digest. Their transaction
-identifiers therefore do not yet match this specification, and this draft
-includes no transaction test vectors.
+They differ from this specification in the following respects:
+
+* The Unified Incoming Viewing Key item is not implemented. zakura-core/common
+  reads typecode `0x04` in a viewing key as an unknown item.
+* zakura-core/zakura pull request 2186 still carries `lock_time` in the
+  transaction header, so its transaction identifiers do not yet match this
+  specification. It also names the PQ checking opcodes `OP_CHECKPQSIG`,
+  `OP_CHECKPQSIGVERIFY` and `OP_CHECKPQSIGADD`, with the same byte values.
+* Its relay policy limits a PQ input script to 15,632 bytes, not the
+  127,243 bytes of [Relay policy]. zakura-core/zakura pull request 2897
+  makes this change.
+
+
+# Test vectors
+
+zakura-core/common holds five v7 transactions in the format of this
+specification [^vectors-common]. There is one with legacy inputs and
+outputs only, one mixing legacy and PQ inputs and outputs, one with PQ
+inputs and outputs only, one with PQ outputs only, and a coinbase
+transaction that pays a PQ output. Each gives the encoded transaction, its transaction
+identifier, its authorizing data commitment and the signature digest of
+each PQ input. They are checked against an independent implementation of
+the ZIP 248 digests [^vectors-oracle].
 
 
 # References
@@ -1139,6 +1155,10 @@ includes no transaction test vectors.
 
 [^FIPS180]: [FIPS 180-4: Secure Hash Standard (SHS). National Institute of Standards and Technology, August 2015.](https://csrc.nist.gov/pubs/fips/180-4/upd1/final)
 
-[^impl-common]: [zakura-core/common pull request 724, "feat(transparent): add post-quantum transparent outputs and their address", commit 2c4b4f6.](https://github.com/zakura-core/common/pull/724/commits/2c4b4f6bd1cb48423292a9aa49b1eb3ff5a4d375)
+[^impl-common]: [zakura-core/common, main branch at commit 3a9b438.](https://github.com/zakura-core/common/tree/3a9b4387741321b9658fcdd843d9400e6fa7711e)
 
-[^impl-zakura]: [zakura-core/zakura pull request 2186, "feat(pq): validate dedicated post-quantum transparent outputs", commit a88e17e.](https://github.com/zakura-core/zakura/pull/2186/commits/a88e17e91a8111eed428e245bd598bb2075eadf6)
+[^impl-zakura]: [zakura-core/zakura pull request 2186, "feat(pq): validate dedicated post-quantum transparent outputs", commit 698724a.](https://github.com/zakura-core/zakura/pull/2186/commits/698724a2023b662ce67b516b8165b20b40f7f774)
+
+[^vectors-common]: [zakura-core/common, crates/zcash_primitives/src/transaction/v7/tests/pq_vectors.rs, commit 3a9b438.](https://github.com/zakura-core/common/blob/3a9b4387741321b9658fcdd843d9400e6fa7711e/crates/zcash_primitives/src/transaction/v7/tests/pq_vectors.rs)
+
+[^vectors-oracle]: [zakura-core/common, scripts/zip248/oracle.py, commit 3a9b438.](https://github.com/zakura-core/common/blob/3a9b4387741321b9658fcdd843d9400e6fa7711e/scripts/zip248/oracle.py)
