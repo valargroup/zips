@@ -667,29 +667,53 @@ Open questions for the ZIP Editors:
 
 To support watch-only wallets, a Revision 2 Unified Incoming Viewing Key
 (UIVK) [^zip-0316] may include one item with provisional typecode `0x04`.
-Its payload is one or more 32-byte Bonsai script commitments concatenated in
-full, framed using ZIP 316's CompactSize typecode and payload length fields
-with no separate count field. Consumers MUST reject an empty payload or any
-payload whose byte length is not a multiple of 32.
+Its payload is $N \ge 1$ concatenated 32-byte Bonsai script commitments
+$[c_0, c_1, \dots, c_{N-1}]$, framed using ZIP 316's CompactSize typecode
+and payload length fields with no separate count field. Consumers MUST
+reject an empty payload or any payload whose byte length is not a multiple
+of 32.
 
-For two receivers, the item bytes before ZIP 316 wrapping are:
+When deriving a Unified Address from a UIVK at diversifier index $j$ (see
+ZIP 316, "Deriving a Unified Address from a UIVK" [^zip-0316]):
+
+* **Index mapping.** A diversifier index $j$ is valid for the Bonsai UIVK
+  item if and only if $0 \le j < N$, in which case derivation selects the
+  32-byte commitment $c_j$ as the Bonsai receiver item (`04 | 20 | c_j`).
+* **List exhaustion.** Any diversifier index $j \ge N$ is invalid for the
+  Bonsai UIVK item. Consumers MUST NOT derive a Bonsai receiver (or a
+  Unified Address containing one) at $j \ge N$ until the signer exports an
+  updated list covering index $j$.
+* **Append-only re-exports.** Because Bonsai key derivation is
+  all-hardened, an importing watch-only wallet can monitor and derive only
+  the exported commitments and cannot derive subsequent receivers. When a
+  signer exports an updated UIVK for the same account with additional
+  receivers, it MUST preserve all earlier commitments at their existing
+  indices and append new commitments at the end. On reimport for the same
+  account, a wallet MUST verify that the existing prefix matches (rejecting
+  an import that changes a commitment at an already-known index) and SHOULD
+  append any new commitments while continuing to watch earlier ones.
+  Reimporting the same list is idempotent.
+
+**Worked example.** Let $A$, $B$, and $C$ be three distinct 32-byte script
+commitments (for example, `0x11`, `0x22`, and `0x33` each repeated 32
+times). Before ZIP 316 wrapping, two independent wallets importing the
+initial export (`40` hex = 64 bytes) and then the updated export (`60` hex
+= 96 bytes) derive identical Bonsai receiver items at every index:
 
 ```text
-04 | 40 | <32-byte commitment A> | <32-byte commitment B>
+Initial export  (N = 2):  04 | 40 | A | B
+  diversifier index 0  -> 04 | 20 | A
+  diversifier index 1  -> 04 | 20 | B
+  diversifier index 2  -> invalid (list exhausted; MUST fail)
+
+Updated export  (N = 3):  04 | 60 | A | B | C
+  diversifier index 0  -> 04 | 20 | A   (unchanged)
+  diversifier index 1  -> 04 | 20 | B   (unchanged)
+  diversifier index 2  -> 04 | 20 | C
 ```
 
-Here `40` (hexadecimal) is 64 payload bytes. Because Bonsai key derivation
-is all-hardened, an importing watch-only wallet can monitor the exported
-commitments (A and B) without spending keys, but cannot derive subsequent
-receivers (such as C). When the signer issues new receivers, it exports an
-updated list; on reimport for the same account, the wallet SHOULD add any
-new commitments while continuing to watch earlier ones, and reimporting the
-same list is idempotent.
-
-Open questions: before merge, specify how a wallet selects a listed
-commitment when deriving a payment address from a UIVK. Unified Full Viewing
-Key (UFVK) semantics, including change receivers and deriving a UIVK from a
-UFVK, are tracked separately.
+Open question: Unified Full Viewing Key (UFVK) semantics, including change
+receivers and deriving a UIVK from a UFVK, are tracked separately.
 
 
 # Deployment
