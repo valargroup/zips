@@ -617,8 +617,12 @@ until then the typecode is provisional.
 * **It is not a viewing key Item.** A Unified Full Viewing Key or Unified
   Incoming Viewing Key MUST NOT contain typecode 0x04. The receiver is a
   commitment to a script, from which no viewing key can be derived.
-* **It may accompany a P2PKH or a P2SH receiver.** The existing rule that
-  P2PKH and P2SH do not appear together is unchanged.
+* **No other transparent receiver.** A Unified Address that contains a
+  Bonsai receiver MUST NOT contain another transparent receiver; in
+  particular, it MUST NOT contain P2PKH (0x00) or P2SH (0x01). Consumers
+  that recognize Bonsai MUST reject a Unified Address containing a
+  forbidden combination. It may still accompany an Orchard-protocol
+  (Ironwood [^zip-2005]) receiver.
 * **Preference order:** Orchard, Sapling, this receiver, P2SH, P2PKH. A
   Bonsai receiver is stronger authorization than legacy transparent, and it
   is transparent, so it ranks below both shielded pools.
