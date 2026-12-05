@@ -1,6 +1,7 @@
     ZIP: Unassigned
     Title: Post-Quantum Transparent Outputs
-    Owners: Roman Akhtariev <roman@valargroup.dev>
+    Owners: Dev Ojha <dev@valargroup.dev>
+            Roman Akhtariev <roman@valargroup.dev>
     Status: Draft
     Category: Consensus / Wallet
     Created: Pending submission
