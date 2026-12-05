@@ -57,9 +57,11 @@ signatures with three opcodes of its own under rules that bound the
 verification work of a block by the block's size.
 
 This ZIP also specifies the changes to the transaction digests, the
-consensus rules, the size limits, how the existing fee rule applies, and a
-Unified Address receiver that carries a PQ destination. Legacy transparent
-outputs stay valid and are spent as they are today.
+consensus rules, the size limits, how the existing fee rule applies, a
+Unified Address receiver that carries a PQ destination, and a Unified
+Incoming Viewing Key item that lets a watch-only wallet find payments to
+such receivers. Legacy transparent outputs stay valid and are spent as they
+are today.
 
 
 # Motivation
@@ -107,6 +109,9 @@ The integration has three goals beyond carrying a larger signature:
 * A wallet that follows the single-key body of this ZIP uses one key per
   address. Outputs paid to the same address are linked by their identical
   commitment, as outputs to one legacy address are.
+* A Unified Incoming Viewing Key that carries PQ commitments lets its
+  holder recognize every payment to those receivers, and links them as
+  belonging to one account. The payments themselves are already public.
 * Bonsai signatures can reveal, after a few signatures from one key, which
   of its two signer profiles the key uses. See the Privacy Implications of
   the Bonsai draft [^draft-bonsai].
@@ -126,8 +131,10 @@ The integration has three goals beyond carrying a larger signature:
   written.
 * Legacy transparent outputs, and transactions that use only them, keep
   their validity and their rules.
-* A wallet can offer a PQ destination in a Unified Address it already
-  publishes, beside its other receivers.
+* A wallet can offer a PQ destination in a Unified Address, alone or
+  beside an Orchard receiver.
+* A watch-only wallet can be given the PQ destinations it needs to find
+  payments, without any key that can spend them.
 * An address derived from a key is recoverable from that key alone.
 
 
@@ -144,6 +151,7 @@ The integration has three goals beyond carrying a larger signature:
 * One signature that authorizes several inputs sharing a key.
 * A standalone address encoding for a single PQ destination. This ZIP
   specifies only the Unified Address receiver.
+* PQ receivers in a Unified Full Viewing Key.
 
 
 # Specification
@@ -667,13 +675,20 @@ when the output is created.
 ## Unified Address receiver
 
 This section assigns a ZIP 316 [^zip-0316] typecode to a PQ receiver, so
-that a Unified Address can name a PQ destination. ZIP 316 takes additions
-to its typecode registry from 2xxx-series ZIPs. Until the ZIP Editors enter
-the assignment below in that registry, the typecode is provisional.
+that a Unified Address can name a PQ destination, and defines a Unified
+Incoming Viewing Key item that carries such destinations. ZIP 316 takes
+additions to its typecode registry from 2xxx-series ZIPs. The ZIP Editors
+add the entry below to that registry when this ZIP reaches Proposed status.
+Until then the typecode is provisional.
 
 | Typecode | Description | R0 | R2 `zu` | R2 `tu` |
 |----------|-------------|----|---------|---------|
 | `0x04` | Post-quantum transparent, format 0, scheme 1 (Bonsai) | open | no | yes |
+
+The R0 and R2 columns cover Unified Addresses. Typecode `0x04` is also
+permitted in a Revision 2 Unified Incoming Viewing Key (UIVK), as specified
+in [Unified Incoming Viewing Key item]. It is not permitted in a Unified
+Full Viewing Key (UFVK).
 
 * **Data.** The data is the 32-byte `commitment` of the PQ output that pays
   the receiver. Consumers MUST reject a receiver with this typecode whose
@@ -681,20 +696,87 @@ the assignment below in that registry, the typecode is provisional.
 * **One typecode per defined pair.** The typecode implies the format and
   the scheme. A later format or scheme takes a typecode of its own.
 * **It is a transparent Item.** A Revision 2 Unified Address that contains
-  it MUST use the `tu` prefix. A `zu` address MUST NOT contain it.
-* **It is not a viewing key Item.** A Unified Full Viewing Key or Unified
-  Incoming Viewing Key MUST NOT contain typecode `0x04`. The receiver is a
-  commitment to a script, from which no viewing key can be derived.
-* **It may accompany a P2PKH or a P2SH receiver.** The existing rule that
-  P2PKH and P2SH do not appear together is unchanged.
-* **Preference order:** Orchard, Sapling, this receiver, P2SH, P2PKH.
+  it MUST use the `tu` prefix, and it MAY be the only receiver there. A
+  `zu` address MUST NOT contain it.
+* **Allowed receivers.** A Unified Address that contains a receiver with
+  typecode `0x04` MUST contain exactly one such receiver, and MAY also
+  contain one Orchard receiver (typecode `0x03`), which pays into the
+  Ironwood pool [^zip-2005]. It MUST NOT contain any other receiver,
+  including P2PKH (`0x00`), P2SH (`0x01`), Sapling (`0x02`), or a receiver
+  with a typecode the Consumer does not recognize. Consumers that implement
+  this ZIP MUST reject a Unified Address that violates this rule. Metadata
+  Items are evaluated as ZIP 316 specifies, independently of this rule.
+* **Preference order:** Orchard, then this receiver. A sender that supports
+  only one of them pays that one.
 
 A sender that selects this receiver MUST pay it with a PQ output of
-format 0 and scheme 1 whose `commitment` is the receiver's data. A sender
-that does not implement this ZIP treats the receiver as an unknown Item,
-as ZIP 316 specifies, and pays another receiver of the address. A sender
-that selects this receiver and fails to construct the PQ output MUST NOT
-silently pay a legacy transparent receiver of the same address instead.
+format 0 and scheme 1, and MUST copy the receiver's data into the output's
+`commitment` unchanged:
+
+```
+Decoded receiver Item   04 | 20 | commitment[32]
+Encoded PQ output       value[8] | 00 | 01 | commitment[32]
+```
+
+Here `20` (hexadecimal) is the length of the receiver data, and the sender
+supplies the value of the payment. A sender that does not implement this
+ZIP treats the receiver as an unknown Item, as ZIP 316 specifies, and pays
+the Orchard receiver if the address has one.
+
+### Unified Incoming Viewing Key item
+
+So that a watch-only wallet can find the payments to a set of PQ
+receivers, a Revision 2 UIVK [^zip-0316] MAY include one item with
+typecode `0x04`. Its data is $N \geq 1$ concatenated 32-byte commitments
+$c_0 \,\|\, c_1 \,\|\, \cdots \,\|\, c_{N-1}$, framed by the typecode and
+length fields of ZIP 316, with no separate count. Consumers MUST reject an
+item with empty data, or with data whose length is not a multiple of 32.
+
+A UIVK that contains this item MAY also contain one Orchard incoming
+viewing key item (typecode `0x03`) and Metadata Items. It MUST NOT contain
+any other item, including P2PKH (`0x00`), P2SH (`0x01`), Sapling (`0x02`),
+or an item with a typecode the Consumer does not recognize. Consumers that
+implement this ZIP MUST reject a UIVK that violates this rule. Since ZIP
+316 derives one receiver from each item of a UIVK, every Unified Address
+derived from such a UIVK satisfies [Unified Address receiver].
+
+When a Unified Address is derived from the UIVK at diversifier index $j$
+(ZIP 316, "Deriving a Unified Address from a UIVK" [^zip-0316]):
+
+* **Index mapping.** The index $j$ is valid for this item if and only if
+  $0 \leq j < N$. Derivation then selects $c_j$ as the PQ receiver, the
+  Item `04 | 20 | c_j`.
+* **List exhaustion.** An index $j \geq N$ is invalid for this item.
+  Consumers MUST NOT derive a PQ receiver, or a Unified Address containing
+  one, at such an index until the holder of the keys exports a UIVK whose
+  list covers it.
+* **Append-only re-exports.** A watch-only wallet can watch only the
+  commitments it was given, and cannot derive further ones. When the holder
+  of the keys exports an updated UIVK for the same account, it MUST keep
+  every earlier commitment at its index and append new commitments at the
+  end. On reimport for the same account, a wallet MUST reject a UIVK whose
+  list changes a commitment at an index it already knows, and SHOULD add
+  any new commitments while continuing to watch the earlier ones.
+  Reimporting the same list changes nothing.
+
+For example, let $A$, $B$ and $C$ be three distinct commitments. Two
+wallets that import the first export and then the second derive the same
+receivers at every index:
+
+```
+First export (N = 2):    04 | 40 | A | B
+  index 0  ->  04 | 20 | A
+  index 1  ->  04 | 20 | B
+  index 2  ->  invalid (list exhausted)
+
+Second export (N = 3):   04 | 60 | A | B | C
+  index 0  ->  04 | 20 | A   (unchanged)
+  index 1  ->  04 | 20 | B   (unchanged)
+  index 2  ->  04 | 20 | C
+```
+
+UFVK semantics, including change receivers and the derivation of a UIVK
+from a UFVK, are left to a later proposal.
 
 ## Relay policy
 
@@ -772,9 +854,17 @@ script of 15,763 bytes, which allows two checks, and counts 15,808 bytes or
   The alternative is a discount for signature bytes, which would also
   change how many checks a block can hold.
 * **Revision 0 Unified Addresses.** Whether a Revision 0 Unified Address
-  may carry typecode `0x04` beside a shielded receiver. Revision 0 lists
-  its transparent typecodes by number. If the answer is no, a Unified
-  Address with this receiver is always a Revision 2 `tu` address.
+  may carry typecode `0x04` beside an Orchard receiver. Revision 0 lists
+  its transparent typecodes by number (`0x00` and `0x01`). If the answer is
+  no, a Unified Address with this receiver is always a Revision 2 `tu`
+  address. The reference implementation accepts such a Revision 0 address.
+* **Unknown items beside a PQ receiver.** Rejecting an unrecognized
+  receiver or viewing key item alongside typecode `0x04` departs from ZIP
+  316, under which Consumers ignore Items with typecodes they do not
+  recognize, other than MUST-understand Metadata Items. Either ZIP 316
+  records this exception, or Consumers ignore unrecognized items for
+  forward compatibility and reject only the recognized receivers listed in
+  [Unified Address receiver].
 * **Block size.** The bound on `pq_in_count` below $2^{16}$ relies on the
   2,000,000-byte block size limit. A larger limit would need an explicit
   bound on the count.
@@ -940,7 +1030,7 @@ The limit on the input script bounds a threshold spend. A pushed signature
 takes 7,816 bytes, so 67 fit in 512 KiB, and the check budget allows the
 same number of checks.
 
-## Signature operation count
+## Rationale for the signature operation count
 
 The legacy counter stops at the large pushes of a PQ input script and
 reads the PQ checking opcodes as unknown, so it cannot be used. The count
@@ -948,30 +1038,30 @@ defined here is an upper bound on the checks a spend can run: a body has no
 loops, so it cannot run more checks than it has checking opcodes, and it
 cannot run more than its budget. A 2-of-20 with two signatures counts 2.
 
-## Fees
+## Rationale for fees
 
 A PQ input is almost entirely signature, so the existing size rule of ZIP
 317 already charges for it, and the cost falls on whoever spends the
 output and not on whoever pays it. A PQ output is 42 bytes against 34 for
 P2PKH.
 
-## Unified Address receiver
+## Rationale for the Unified Address receiver
 
-The receiver lets a recipient add a PQ destination to an address already
-published. Senders that implement this ZIP pay it, and every other sender
-keeps paying another receiver of the same address, so no address is
-reissued and no sender has to upgrade first. This is why the receiver is
-allowed beside a P2PKH or P2SH receiver.
+The receiver lets a recipient publish a PQ destination in the address format
+that wallets already parse. Senders that implement this ZIP pay it.
 
-It ranks above the legacy transparent receivers because it is stronger
-authorization, and below the shielded receivers because it is transparent:
-a shielded payment is private now, while a PQ transparent payment is
-public permanently.
+It may share an address only with an Orchard receiver. A sender that does
+not implement this ZIP ignores the PQ receiver and pays another receiver of
+the address. If that were a P2PKH or P2SH receiver, a recipient who asked
+for post-quantum authorization would receive ECDSA-authorized funds without
+either party noticing. An Orchard receiver is a safe fallback: the payment
+is shielded, and funds in the Ironwood pool remain recoverable by their
+owner if discrete logarithms are broken [^zip-2005]. Sapling funds do
+not [^zip-2005], so a Sapling receiver is excluded too. Senders that cannot
+pay either receiver cannot pay the address, which is the intended outcome.
 
-Publishing a PQ receiver beside an ECDSA receiver does not by itself
-protect the recipient, since funds paid to the ECDSA receiver remain
-ECDSA-authorized. The benefit is to build up senders that can pay PQ
-before recipients stop offering ECDSA.
+Orchard ranks above the PQ receiver because a shielded payment is private
+now, while a PQ transparent payment is public permanently.
 
 The scheme is identified by the typecode and not by a field inside the
 receiver's data, because ZIP 316's handling of unknown receivers works on
@@ -979,11 +1069,13 @@ typecodes. The experimental typecode range was not used for the provisional
 value because the shared ZIP 316 test vectors use those values for their
 unknown-receiver cases.
 
-A receiver cannot appear in a viewing key because a hash-based public key
-cannot be derived without the secret that generates it. There is no
-counterpart of an extended public key from which further addresses could
-be produced.
-
+A viewing key item for PQ receivers is a list of commitments, not a key.
+A hash-based public key cannot be derived without the secret that generates
+it, so there is no counterpart of an extended public key from which a
+watch-only wallet could produce further receivers. The holder of the keys
+therefore exports the commitments themselves, and a later export extends
+the list. Keeping earlier entries at their indices means two wallets that
+import the same exports agree on every address they derive.
 
 # Deployment
 
@@ -1031,6 +1123,8 @@ includes no transaction test vectors.
 [^zip-0316]: [ZIP 316: Unified Addresses and Unified Viewing Keys](zip-0316.rst)
 
 [^zip-0317]: [ZIP 317: Proportional Transfer Fee Mechanism](zip-0317.rst)
+
+[^zip-2005]: [ZIP 2005: Ironwood Quantum Recoverability](zip-2005.md)
 
 [^bip-0016]: [BIP 16: Pay to Script Hash](https://github.com/bitcoin/bips/blob/master/bip-0016.mediawiki)
 

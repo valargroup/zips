@@ -120,9 +120,7 @@ in under 15 seconds (see "Rationale").
 
 * Zcash protocol integration, to be covered by a separate ZIP: transaction
   formats, scripts or address encodings, fees and limits, and derivation of
-  keys from a wallet's seed phrase. The exceptions are the Unified Address
-  receiver typecode and its Unified Incoming Viewing Key item (see "Unified
-  Address receiver").
+  keys from a wallet's seed phrase.
 
 # Overview of the construction
 
@@ -595,139 +593,6 @@ There are no headers, length prefixes, optional fields or trailing bytes.
 | 7,492–7,812 | Layer 2: 16 siblings |
 
 The size is $20 + 20k(a + 1) + d(4 + 20\ell) + 20h = 20 + 3{,}960 + 3{,}192 + 640 = 7{,}812$.
-
-## Unified Address receiver
-
-This section assigns a ZIP 316 [^zip-0316] typecode to a Bonsai receiver, so
-that a Unified Address can name a Bonsai destination. ZIP 316 takes
-additions to its typecode registry from 2xxx-series ZIPs. The ZIP Editors
-add the entry below to that registry when this ZIP reaches Proposed status;
-until then the typecode is provisional.
-
-| Typecode | Description                                           | R0   | R2 zu | R2 tu |
-|----------|-------------------------------------------------------|------|-------|-------|
-| 0x04     | Post-quantum transparent, Bonsai (format 0, scheme 1) | open | ❌    | ✅    |
-
-The R0 and R2 columns cover Unified Addresses. Typecode 0x04 is also
-permitted in a Revision 2 UIVK (see "Incoming viewing key item"). It is not
-permitted in a UFVK until a follow-up proposal defines UFVK semantics.
-
-When a sender selects provisional UA typecode `0x04`, it MUST write format
-byte `0x00` and scheme byte `0x01` (Bonsai) into the post-quantum output, as
-specified in the outputs integration ZIP [^pq-outputs-zip]. It MUST copy the
-receiver's 32-byte script commitment into the output unchanged:
-
-```text
-Decoded UA receiver item   04 | 20 | commitment[32]
-Serialized PQ output       value[8, little-endian] | 00 | 01 | commitment[32]
-```
-
-Here `20` (hexadecimal) is the 32-byte receiver data length, and the sender
-supplies the 8-byte little-endian payment value.
-
-* **Data.** The data is the 32-byte commitment of the post-quantum output
-  that pays the receiver: SHA-256 of the output's spending script, as the
-  integration ZIP defines it. Consumers MUST reject a receiver whose data
-  is any other length.
-* **It is a transparent Item.** A Revision 2 Unified Address that contains
-  it MUST use the `tu` prefix, and it may be the only receiver there. A
-  `zu` address MUST NOT contain it.
-* **Viewing keys.** A Revision 2 Unified Incoming Viewing Key (UIVK) may
-  carry Bonsai receiver commitments under typecode 0x04 (see "Incoming
-  viewing key item"). Unified Full Viewing Key (UFVK) semantics, including
-  change receivers and deriving a UIVK from a UFVK, are left to a follow-up
-  proposal.
-* **Allowed receivers.** A Unified Address that contains a Bonsai receiver
-  (0x04) MUST contain exactly one Bonsai receiver. It may also contain one
-  Orchard-protocol receiver (0x03), which pays into the Ironwood pool
-  [^zip-2005] after NU6.3. Consumers that recognize Bonsai MUST reject a
-  Bonsai-bearing Unified Address containing any other receiver item,
-  including P2PKH (0x00), P2SH (0x01), Sapling (0x02), or an unrecognized
-  non-metadata receiver item. Permitted ZIP 316 metadata items are evaluated
-  independently under ZIP 316.
-* **Preference order.** Sapling, P2SH, and P2PKH cannot accompany a Bonsai
-  receiver and are excluded. For a valid mixed address containing both a
-  Bonsai receiver and an Orchard-protocol (Ironwood) receiver, the proposed
-  sender priority is Bonsai first when the sender supports both, with
-  senders that support only one paying the receiver they support; this
-  priority remains open for review.
-
-Open questions for the ZIP Editors:
-
-* May a Revision 0 Unified Address carry this receiver beside an
-  Orchard-protocol receiver? Revision 0 lists its transparent typecodes by
-  number (0x00 and 0x01). If the answer is no, a Unified Address with this
-  receiver is always a Revision 2 `tu` address.
-* Rejecting unrecognized receiver items alongside Bonsai requires an
-  explicit exception to ZIP 316's rule in "Requirements for both Unified
-  Addresses and Unified Viewing Keys" (*"With the exception of
-  MUST-understand Metadata Items, Consumers MUST ignore constituent Items
-  with Typecodes they do not recognise"*). Should ZIP 316 record a Bonsai
-  exception in that section, or should Consumers ignore unrecognized
-  non-MUST-understand items for forward compatibility and reject only
-  recognized forbidden receivers (P2PKH, P2SH, Sapling, and other
-  transparent receiver types)?
-
-### Incoming viewing key item
-
-To support watch-only wallets, a Revision 2 Unified Incoming Viewing Key
-(UIVK) [^zip-0316] may include one item with provisional typecode `0x04`.
-Its payload is $N \ge 1$ concatenated 32-byte Bonsai script commitments
-$[c_0, c_1, \dots, c_{N-1}]$, framed using ZIP 316's CompactSize typecode
-and payload length fields with no separate count field. Consumers MUST
-reject an empty payload or any payload whose byte length is not a multiple
-of 32.
-
-A UIVK that contains the Bonsai item MAY also contain one Orchard IVK item
-(0x03) and metadata items. It MUST NOT contain any other data item,
-including P2PKH (0x00), P2SH (0x01), Sapling (0x02), or an unrecognized
-data item. Consumers that recognize Bonsai MUST reject a UIVK that violates
-this rule. ZIP 316 derives one receiver from each item of a UIVK, so this
-rule ensures that every Unified Address derived from it satisfies "Allowed
-receivers". The unrecognized-item question under "Unified Address receiver"
-applies here as well.
-
-When deriving a Unified Address from a UIVK at diversifier index $j$ (see
-ZIP 316, "Deriving a Unified Address from a UIVK" [^zip-0316]):
-
-* **Index mapping.** A diversifier index $j$ is valid for the Bonsai UIVK
-  item if and only if $0 \le j < N$, in which case derivation selects the
-  32-byte commitment $c_j$ as the Bonsai receiver item (`04 | 20 | c_j`).
-* **List exhaustion.** Any diversifier index $j \ge N$ is invalid for the
-  Bonsai UIVK item. Consumers MUST NOT derive a Bonsai receiver (or a
-  Unified Address containing one) at $j \ge N$ until the signer exports an
-  updated list covering index $j$.
-* **Append-only re-exports.** Because Bonsai key derivation is
-  all-hardened, an importing watch-only wallet can monitor and derive only
-  the exported commitments and cannot derive subsequent receivers. When a
-  signer exports an updated UIVK for the same account with additional
-  receivers, it MUST preserve all earlier commitments at their existing
-  indices and append new commitments at the end. On reimport for the same
-  account, a wallet MUST verify that the existing prefix matches (rejecting
-  an import that changes a commitment at an already-known index) and SHOULD
-  append any new commitments while continuing to watch earlier ones.
-  Reimporting the same list is idempotent.
-
-**Worked example.** Let $A$, $B$, and $C$ be three distinct 32-byte script
-commitments (for example, `0x11`, `0x22`, and `0x33` each repeated 32
-times). Before ZIP 316 wrapping, two independent wallets importing the
-initial export (`40` hex = 64 bytes) and then the updated export (`60` hex
-= 96 bytes) derive identical Bonsai receiver items at every index:
-
-```text
-Initial export  (N = 2):  04 | 40 | A | B
-  diversifier index 0  -> 04 | 20 | A
-  diversifier index 1  -> 04 | 20 | B
-  diversifier index 2  -> invalid (list exhausted; MUST fail)
-
-Updated export  (N = 3):  04 | 60 | A | B | C
-  diversifier index 0  -> 04 | 20 | A   (unchanged)
-  diversifier index 1  -> 04 | 20 | B   (unchanged)
-  diversifier index 2  -> 04 | 20 | C
-```
-
-Open question: Unified Full Viewing Key (UFVK) semantics, including change
-receivers and deriving a UIVK from a UFVK, are tracked separately.
 
 
 # Deployment
@@ -1270,11 +1135,7 @@ The Bonsai repository [^Bonsai-code] holds a Rust implementatin with reference t
 
 [^protocol]: [Zcash Protocol Specification, Version 2025.6.2 [NU6.1] or later](protocol/protocol.pdf)
 
-[^zip-0316]: [ZIP 316: Unified Addresses and Unified Viewing Keys](zip-0316.rst)
-
 [^zip-2005]: [ZIP 2005: Ironwood Quantum Recoverability](zip-2005.md)
-
-[^pq-outputs-zip]: [Post-Quantum Transparent Outputs (draft ZIP, valargroup/zips PR #26)](https://github.com/valargroup/zips/pull/26)
 
 [^FIPS205]: [FIPS 205: Stateless Hash-Based Digital Signature Standard. National Institute of Standards and Technology, August 2024.](https://csrc.nist.gov/pubs/fips/205/final)
 
