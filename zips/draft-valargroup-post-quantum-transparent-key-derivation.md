@@ -54,8 +54,8 @@ Use the registered key derivation in ZIP 32 [^registered]. Set `ContextString` t
 the 25 ASCII bytes of `Zcash PQ transparent keys`, with the spaces and capitalization
 shown and no terminating zero byte. Set `ZipNumber` to the number assigned to **this
 ZIP**. That number is unassigned in this draft. The fixture below supplies its own
-number solely to make the test reproducible. Implementations MUST NOT use that
-fixture number as a default for issuing live receivers.
+number solely to make the test reproducible. While the ZIP number is unassigned,
+implementations MUST NOT use the fixture parameters to issue live receivers.
 
 Let `seed` be a ZIP 32 wallet seed (32 through 252 bytes inclusive).
 Let `account` and `index` each be an integer from 0 through $2^{31}-1$ inclusive.
@@ -100,7 +100,8 @@ For valid inputs, perform these ZIP 32 operations in order [^registered]:
    with an empty tag. These are ordinary registered child operations (lead byte 0).
 3. From the account key, apply ZIP 32's **full-width child cryptovalue** operation
    at `index'` with the four-byte tag (lead byte 1). Let `C` be the resulting
-   64 bytes in ZIP 32 output order. This is the final derivation step.
+   64 bytes in ZIP 32 output order. As required by ZIP 32, implementations MUST NOT
+   feed this cryptovalue into another ZIP 32 key derivation operation.
 4. Take the following slices, with zero-based offsets and exclusive upper bounds.
    Pass the first three to Bonsai key generation in the selected profile [^bonsai].
 
@@ -112,7 +113,8 @@ For valid inputs, perform these ZIP 32 operations in order [^registered]:
 | `C[60..64]` | Discard |
 
 K1 and K2 are the inputs from which Bonsai derives its internal secret seeds.
-The signer MUST keep K1, K2, and the full cryptovalue secret for real wallet keys.
+For real wallet keys, the signer MUST keep the wallet seed, intermediate extended
+secret keys, full cryptovalue, K1, and K2 secret.
 The encoded public key is the 20-byte public seed followed by the 20-byte Bonsai root.
 
 # Rationale
