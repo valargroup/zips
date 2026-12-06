@@ -52,6 +52,16 @@ body. It adds the following terms.
   public key.
 * **Anchor**: a monotonic value, held by the budget owner, that restoring a
   backup, rolling back storage or copying a device cannot lower.
+* **Signing copy**: a signer, with its wallet database or device state,
+  that keeps its own count of a PQ key's signing units, such as one wallet
+  installation, one device or one online signer.
+* **Copy share**: the most signing units that one signing copy may reserve
+  for one key: the budget of the key's profile divided by
+  $\mathsf{MaxSignerCopies}$.
+* **Shared count**: one count of a key from which every signing copy of the
+  key reserves.
+* **Signing operation**: a request for one signature under one public key
+  over one message $M$, and its reply.
 * **Window**: the number $W$ of key indices that a wallet issues and
   watches beyond its highest settled index.
 * **Settled**: said of a payment whose block lies at least the settlement
@@ -81,12 +91,14 @@ wallet that no verifier can check: how many signatures a key makes, whether
 a signer released the result of a faulty computation, which counter a
 signer chose, and what a host may ask a signer to sign.
 
-This ZIP states those rules for wallets, signers and devices. It covers key
-derivation and generation, signing contexts, checked release, the signing
-budget, transaction signing, addresses and viewing keys, receiving and
-settlement, and devices. It restates the release rule of valargroup/zips#35
-[^zips-35] and the address rules of valargroup/zips#42 [^zips-42], so that
-each has a conformance target.
+This ZIP states those rules for wallets, signers and devices. Its central
+rule is that every signer works correctly: no one-time key of its key signs
+a second value, and the key makes no more signatures than its signing
+budget. The ZIP covers key derivation and generation, signing contexts,
+checked release, the signing budget, transaction signing, addresses and
+viewing keys, receiving and settlement, and devices. It restates the
+release rule of valargroup/zips#35 [^zips-35] and the address rules of
+valargroup/zips#42 [^zips-42], so that each has a conformance target.
 
 Each rule maps to conformance properties. A property names the rule it
 tests, its method, its pass condition, a negative control and its tier. An
@@ -104,14 +116,18 @@ signatures that weaken or break the key.
   signature that verifies, and the one-time key above it has then signed
   two values [^zips-35]. With two digit sets a forger needs about $2^{61}$
   trials at the median to break that one-time key, and a broken top-layer
-  key signs any message [^zips-35]. On a model signer that matches the
+  key signs any message [^zips-35]. A published fault attack on SPHINCS
+  forges a signature for any message from one faulted signature, which
+  stays valid [^grafting-trees]. On a model signer that matches the
   reference crate byte for byte, an audit recorded 1,948 harmful
   single-fault trials. Verification caught 1,094 of these trials, but under
   1% of them when each trial is weighted by its share of signing work
   [^bonsai-23].
 * **Counters.** A verifier does not check that a counter is the smallest
   qualifying one. Two signers of one key that choose different counters
-  break that key, even if each is consistent with itself [^zips-35].
+  break that key, even if each is consistent with itself [^zips-35]. After
+  eight digit sets of one one-time key, a forger needs about $2^{20}$
+  trials at the median [^zips-35].
 * **Budget.** Nothing in a signature shows how many signatures its key has
   made [^draft-bonsai]. A regular key holds 162.8 bits on average at its
   budget of $2^{21}$ signatures and 121.0 bits at $2^{26}$ [^draft-bonsai].
@@ -121,6 +137,11 @@ signatures that weaken or break the key.
   the signer's change. In a reproduction against the reference wallet, the
   signer signed a transaction that paid 2,735,000 zatoshis of change to the
   host [^wl-465].
+* **Servers.** An index server sees every signature that a wallet
+  broadcasts. It can drop the broadcast, report a failure, or show the
+  wallet coins that do not exist. A wallet that then returns the signing
+  unit, and signs a new transaction for the same coin, makes signatures
+  that its count misses.
 * **Restore.** A wallet that issues receivers beyond what a restore watches
   loses the payments to them on restore. A reproduction in which the index
   server reported a false tip lost 10 ZEC on restore [^wl-470].
@@ -153,7 +174,10 @@ negative control that shows the test detects a violation.
 * One fault during one signature or one key generation does not release a
   signature in which a one-time key signs a second value.
 * No key makes more signatures than its signing budget, across restarts,
-  retries, restores and the copies that a wallet controls.
+  retries, restores and up to 16 signing copies of its seed.
+* An index server, a host, or anyone who sees a wallet's signatures cannot
+  make a signer release a signature that breaks its key. A signature that
+  a server collects costs one signing unit, as every signature does.
 * A host cannot obtain a signature for a transaction that the user did not
   approve, either through a review of its effects or through the wallet's
   quote. How a device review covers shielded outputs is open (see "Open
@@ -184,6 +208,90 @@ A rule that restates the signature ZIP, the PQ transparent protocol ZIP, or
 a pull request open against one of them, cites that source. Every other
 rule is a proposal of this ZIP. Its rationale gives the reason, and cites
 the implementation or reproduction that the rule rests on.
+
+## Signer correctness
+
+Every signer MUST work correctly. A signer works correctly when all of the
+following hold:
+
+* No one-time key of its key signs a second value.
+* Every signature of its key counts against the signing budget, and the
+  signer stops at the limit that "Copies and restores" sets.
+* No secret key material or key-equivalent value leaves the signer.
+* The signer signs only transactions that it checked and that its user
+  approved.
+
+A wallet, its signers, its hosts and its devices MUST meet every rule that
+the following table names. Each row names a failure that breaks a key or
+spends its coins, and the rules that close that failure.
+
+| Failure | Rules that close it |
+|---------|---------------------|
+| A computation fault releases a signature in which a one-time key signs a second value | "Release rule"; "Key generation"; "Rules for wallets and devices" (order, failure); "Hardware devices and transport" |
+| A signer releases a second qualifying counter for one one-time key | "Rules for wallets and devices" (smallest counter); "Hardware devices and transport" |
+| A signing path skips the checks of the release rule | "Rules for wallets and devices" (one path); "Signing contexts"; "Hardware devices and transport" |
+| A rollback, clone, restore or retry loses a signature from the count, and the key exceeds its signing budget | "Signing units"; "Counting"; "Saved replies"; "Copies and restores"; "Restore from the seed" |
+| Secret key material or a key-equivalent value leaves the signer | "Key generation" (transfer); "Secret material"; "Rules for wallets and devices" (failure) |
+| A host or a server obtains a signature for a transaction that the user did not approve | "Signing contexts"; "Signer checks"; "Approval in the wallet" |
+
+"Coverage of signer correctness" lists the conformance properties that test
+each row.
+
+<details>
+<summary>
+
+### Rationale for signer correctness
+</summary>
+
+A Bonsai key is long-lived, but the keys inside it are not. Each WOTS+C key
+of the hypertree is a one-time key: it signs one value, the FORS public key
+or the tree root below it. Each FORS key is a few-time key. The signing
+budget limits how many signatures a key makes, $2^{21}$ for a regular key
+and $2^{28}$ for a high-volume key, and so how often its FORS keys sign
+[^draft-bonsai]. The security level of the signature ZIP assumes that an
+attacker sees every signature within the budget. An attacker who sees only
+correct signatures within the budget therefore gains no more than the
+signature ZIP accounts for.
+
+A forgery needs a key inside the scheme to be misused. A signer can misuse
+one in exactly four ways:
+
+1. A computation fault releases a signature in which a one-time key signs a
+   second value. A published fault attack on SPHINCS forges from one such
+   signature [^grafting-trees].
+2. The signer releases a second qualifying counter for one one-time key.
+   Two digit sets leave a forger about $2^{61}$ trials at the median, and
+   eight leave about $2^{20}$ [^zips-35].
+3. A signing path without the checks lets either of the first two out.
+4. A rollback, a clone or a restore loses part of the count, and the key
+   exceeds its budget.
+
+Two further failures need no misused key. A leaked secret signs any
+message. A signature over a transaction that the user did not approve
+spends the user's coins, and the signature itself is correct. The table
+lists the rules for these too.
+
+An index server, a host, or anyone else who sees the wallet's signatures
+cannot cause any of these failures while the signer works correctly. Each
+of them sees only signatures that the signer checked and counted. A server
+can still collect signatures that never reach the chain. It can drop a
+broadcast, report a failure, or show the wallet coins that do not exist, so
+that the wallet signs a transaction that the network never accepts. Each
+such signature is exposed and costs one signing unit. It is not a forgery,
+because the signer checked and counted it, and the budget already assumes
+that an attacker sees every signature.
+
+Two wallet errors would turn these server actions into a failure. A wallet
+that returns the signing unit after a report of failure, and then signs a
+new transaction for the same coin, lets a server collect any number of
+signatures under one unit. "Counting" forbids the return. A wallet that
+computes a signature again for every retry spends a unit on each retry,
+and gives each computation another chance of a fault. "Saved replies"
+answers a retry with the saved bytes instead.
+
+Each rule of the table closes one of these paths. A wallet that drops any
+one of them leaves a path to a forgery or a theft open.
+</details>
 
 ## Key derivation and generation
 
@@ -301,9 +409,10 @@ the key itself, and the rules of this section apply to it.
 
 valargroup/zips#38 proposes that key generation take one 40-byte secret $K$
 and the mode, and derive $S$ itself [^zips-38]. Under that proposal, a
-wallet transfers $K$ and the mode, and a signer SHOULD erase its copy of
-$K$ once it has derived the seeds. The derivation above would then need to
-define how it produces $K$, which is open (see "Open questions").
+wallet transfers $K$ and the mode. $K$ is then a key-generation input, and
+a signer MUST erase it once it no longer needs it, as "Secret material"
+requires. The derivation above would then need to define how it produces
+$K$, which is open (see "Open questions").
 
 ### Secret material
 
@@ -432,11 +541,12 @@ This ZIP adds the following rules to the release rule.
 * **Order.** A signer MUST hold a committed signing unit before the first
   computation starts (see "Signing budget"). It MUST decide to release only
   after every check has passed, and MUST then release the signature in one
-  final output operation.
+  final output step.
 * **Failure.** A failure, including a search that exhausts its range, MUST
   return an error and no signature byte. The signing unit of a failed
-  computation stays consumed. A signer SHOULD erase both candidate
-  signatures and their intermediate values before it reports the failure.
+  computation stays consumed. A signer MUST erase both candidate signatures
+  and their intermediate values before it reports the failure, on every
+  exit path that its own code controls.
 
 The signer computes the randomizer itself and uses the smallest qualifying
 counter at every layer [^draft-bonsai]. Every conforming signer therefore
@@ -493,7 +603,7 @@ value in a lower tree still makes a one-time key sign two values.
 
 Each of the following consumes one signing unit of the public key:
 
-* a signature released to any caller;
+* a signature released to any caller, whether or not it reaches the chain;
 * a completed signature whose reply is lost;
 * a computation abandoned after work that depends on the secret key has
   started;
@@ -501,8 +611,8 @@ Each of the following consumes one signing unit of the public key:
 * a computation repeated after a crash or a timeout;
 * each member of a batch that starts signing, whether the batch completes
   or not;
-* a computation on a restored, cloned, replicated or offline copy of the
-  key.
+* a computation on any signing copy of the key, such as a restored,
+  cloned, replicated or offline one.
 
 Sending again saved signature bytes, identical to bytes already released,
 consumes no signing unit. Computing those bytes again consumes one.
@@ -517,8 +627,11 @@ consumes no signing unit. Computing those bytes again consumes one.
 * The budget owner MUST NOT reserve more than $2^{21}$ signing units for a
   regular key or $2^{28}$ for a high-volume key [^draft-bonsai].
 * A signer MUST NOT start a computation without a committed signing unit.
-* The budget owner MUST NOT lower a count. Revising, partly approving,
-  cancelling or letting expire a payment MUST NOT return a signing unit.
+* The budget owner MUST NOT lower a count, and MUST NOT return a signing
+  unit once it has reserved it. In particular, none of the following
+  returns a signing unit: a timeout; a failed or dropped broadcast; a lost
+  reply; a revised, partly approved, cancelled or expired payment; and a
+  report from a server that a transaction failed or was not mined.
 * If the budget owner cannot read or authenticate the count, the signer
   MUST NOT sign.
 * For a batch that signs all of its members or none, the budget owner MUST
@@ -526,22 +639,60 @@ consumes no signing unit. Computing those bytes again consumes one.
   For a batch that may sign some of its members, the budget owner MUST
   reserve each member's signing unit before that member starts.
 
+### Saved replies
+
+* A wallet MUST save the reply of each completed signing operation, in
+  storage that survives restarts, before it returns the reply to its
+  caller.
+* A wallet MUST answer a retry of a completed signing operation with the
+  saved bytes, unchanged, and MUST NOT start a computation for it. A retry
+  is a request with the same public key and the same $M$.
+* A wallet MUST treat every other request as a new signing operation, which
+  needs its own signing unit. A change to any field of a transaction that
+  $M$ commits to therefore makes a new signing operation, even when the
+  wallet records both requests under one payment.
+
+A wallet that has lost the saved reply of a signing operation computes the
+signature again under a new signing unit (see "Signing units").
+
 ### Copies and restores
 
 The budget covers all copies of a key together [^draft-bonsai]. Concurrent
 signers with one key MUST reserve signing units from one count, or from
 disjoint allocations whose sum fits the budget [^draft-bonsai]. Recovery
 from a backup MUST preserve the signing units already reserved, including
-those reserved since the backup was made [^draft-bonsai].
+those reserved since the backup was made [^draft-bonsai]. A wallet meets
+these rules in one of two ways: each signing copy reserves at most its copy
+share, or every signing copy reserves from one shared count.
 
-A count that restoring a backup, rolling back storage or copying a device
-can lower does not meet this rule. A wallet whose storage allows those
-operations MUST keep the authoritative count in an anchor outside that
-storage. It MAY keep a copy of the count in its database, and MUST then
-raise the copy to the anchor's value, never lower the anchor to the copy's.
+$\mathsf{MaxSignerCopies}$ is 16. The copy share is therefore $2^{17}$
+signing units for a regular key and $2^{24}$ for a high-volume key.
 
-A budget owner that allocates signing units to an offline signer MUST
-follow these rules:
+* A budget owner MUST NOT reserve more signing units of a key for one
+  signing copy than the copy share, unless every signing copy of the key
+  reserves from a shared count.
+* Each of the following starts a new signing copy:
+  * a restore from the seed, an import of the seed, or a reinstall, that
+    does not keep the wallet's database;
+  * a restore of a wallet's database from a backup, and a copy of a
+    wallet's database;
+  * a copy of a device's state.
+* A device that signs without a signing unit that its host's budget owner
+  reserved for that computation is a signing copy of its own. It MUST keep
+  its own count under the rules of "Counting".
+
+A seed whose signing copies use copy shares therefore supports at most
+$\mathsf{MaxSignerCopies}$ signing copies over its life.
+
+A signer that needs more than the copy share of a key MUST reserve from a
+shared count, and every signing copy of that key MUST then reserve from the
+shared count or from an allocation of it. The budget owner MUST keep the
+shared count in an anchor. It MAY keep a copy of the shared count in its
+database, and MUST then raise the copy to the anchor's value, never lower
+the anchor to the copy's.
+
+A budget owner that allocates signing units of a shared count to an offline
+signer MUST follow these rules:
 
 * Each allocation is a range of units $[\mathit{start}, \mathit{end})$ that
   overlaps no other allocation of the key.
@@ -562,15 +713,15 @@ using that allocation or move to a new key [^draft-bonsai].
 
 A wallet restored from its seed MUST set the count of each key to at least
 the number of spends of that key's coins that it finds on chain, and to at
-least any count that it still holds. This floor does not count signatures
-that never reached the chain, so by itself it does not meet the recovery
-rule of "Copies and restores" (see "Open questions").
+least any count that it still holds. A restore that does not keep the
+wallet's database is a new signing copy. The floor then charges the
+on-chain signatures of earlier signing copies to its copy share as well.
 
 ### Exit reserve
 
 A wallet SHOULD stop issuing a key's receiver, and stop sending change to
-the key, once the key's remaining signing units are no more than the number
-of its unspent coins.
+the key, once the signing units that it may still reserve for the key are
+no more than the number of the key's unspent coins.
 
 <details>
 <summary>
@@ -598,27 +749,54 @@ which is the safe direction:
 | After the update, before signing | Consumed |
 | During signing | Consumed; no byte leaves unless the release rule passes |
 | After release, before the reply | Consumed; the saved reply can be sent again |
-| After a database restore | The anchor prevents a lower count |
+| After a database restore | A new signing copy with its own copy share; under a shared count, the anchor prevents a lower count |
 | After the anchor is lost | The key is retired, or signing stops |
 
-A count in an ordinary database falls when the database is restored from a
-backup, and the restored wallet can then reserve one unit twice. An anchor
-that no restore lowers prevents this. Disjoint allocations are the second
-option that the signature ZIP gives concurrent signers [^draft-bonsai].
+Copy shares are a proposal of this ZIP. The budget bounds how many
+signatures a key makes, not which signatures it makes. Copy shares
+therefore need no coordination. If at most $\mathsf{MaxSignerCopies}$
+signing copies of a seed ever sign, the key makes at most its budget. A
+database restored from a backup counts again the signatures that its
+backup holds, which only lowers that total. Copy shares split the budget
+into fixed allocations whose sum is the budget, which is the second option
+that the signature ZIP gives concurrent signers [^draft-bonsai]. The units
+that an earlier signing copy reserved stay charged to its copy share, which
+no later copy reuses, so a restore also meets the recovery rule.
+
+A copy share of $2^{17}$ signing units exceeds by far the 321 signatures or
+fewer that 99% of Zcash transparent keys have made [^draft-bonsai]. The
+keys that sign most, up to about $2^{26}$ times, belong to servers
+[^draft-bonsai]. A server therefore uses a shared count, which needs an
+anchor. A count in an ordinary database falls when the database is
+restored from a backup, and the restored signer can then reserve one unit
+of the shared count twice. An anchor that no restore lowers prevents this.
 Advancing the owner's count first, and binding each allocation to one
 device and epoch, keep a copied or replayed allocation from signing twice.
 
+Two alternatives to copy shares were not taken. One shared count for every
+signing copy of every key would need every device to reach it, and an
+offline device cannot. A margin added to the count at each restore would be
+a guess at the signatures that never reached the chain.
+
+Saved replies are a proposal of this ZIP. A retry that computes again
+spends a signing unit, and gives the computation another chance of a fault.
+Signing is deterministic, so the saved bytes equal the bytes that a correct
+second computation would give. A wallet that keyed its saved replies or
+its reservations by payment, rather than by public key and $M$, would sign
+a revised transaction under the unit of the first, and its count would
+miss one signature.
+
 Every spend of a key's coin on chain carries one signature of that key, so
-the on-chain floor is a lower bound that any restore can compute. The
+the on-chain floor is a lower bound that any restore can compute. Copy
+shares do not need the floor. The floor charges the new signing copy for
+signatures that earlier copies made, which is the safe direction, and the
 reference wallet uses it [^wl-469]. Each coin of a single-key body needs
 one signature to spend, so the exit reserve keeps one signing unit for
 each unspent coin. The reference wallet has no exit reserve yet [^wl-469].
 
 The reference wallet keeps the count in its database and reserves a unit
-before each signer call [^wl-469]. Two copies of the wallet with separate
-databases can both reserve the last unit, and a restore from the seed uses
-the on-chain floor of "Restore from the seed". The reference wallet
-therefore does not yet meet the rule on copies and restores.
+before each signer call [^wl-469]. It has no shared count yet, and a device
+that signs on its own keeps no count yet [^wl-469].
 </details>
 
 ## Transaction construction and PCZT signing
@@ -925,6 +1103,9 @@ hands out paid receivers again as unpaid.
   55-byte messages of Regtest.
 * A device MUST build the signing context from its own network (see
   "Signing contexts").
+* A device MUST apply the release rule and the rules of "Rules for wallets
+  and devices" itself, before any byte of a signature leaves the device.
+  The host's verification does not replace a check on the device.
 * A device that sends a signature in parts MUST complete every check of the
   release rule, every search included, before it sends the first part.
 * A device that keeps tree nodes between setup and signing MUST
@@ -940,6 +1121,9 @@ hands out paid receivers again as unpaid.
 * A device that imports a key MUST accept it as $K_1$, $K_2$, $S$ and the
   mode, and MUST apply the rules of "Key generation" to it.
 
+A device that signs on its own is a signing copy of its own (see "Copies
+and restores").
+
 valargroup/zips#35 leaves the latency target for devices open [^zips-35]
 (see "Open questions").
 
@@ -951,6 +1135,13 @@ valargroup/zips#35 leaves the latency target for devices open [^zips-35]
 
 The host rule, the reply-space rule and the import rule are proposals of
 this ZIP. The other rules apply the rules of earlier sections to devices.
+
+Anyone with physical access to a device can inject faults into it. A fault
+in a lower tree or a FORS tree gives a signature that verifies, so the
+host's verification passes it, and the host cannot detect the fault. Only
+the checks on the device withhold such a signature. The host's
+verification catches a signature that fails, such as one damaged in
+transport.
 
 A research firmware signed only a fixed 36-byte message, so it could not
 sign any Zcash spend [^bonsai-28]. A host that returns parts of a signature
@@ -974,7 +1165,7 @@ retry whose reply fitted the transport [^keystone-44].
 | key-4 | Placeholder constants refuse Mainnet | pull request | |
 | key-5 | A public key is confirmed before export | pull request | |
 | key-6 | The profile survives restart and restore | pull request | |
-| key-7 | Secrets are erased and never printed | pull request, release device | |
+| key-7 | Secrets are erased and never printed | pull request, release device | zips#38 |
 | context-1 | The signed message matches the protocol framing | pull request | |
 | context-2 | A signer signs only its own network's spends | pull request | |
 | context-3 | One bad request in a batch stops the batch | pull request | |
@@ -997,11 +1188,14 @@ retry whose reply fitted the transport [^keystone-44].
 | budget-2 | Payment changes keep every reservation | pull request | |
 | budget-3 | Crashes consume units; retries resend saved bytes | nightly | |
 | budget-4 | Storing a signed payment again signs nothing | pull request | |
-| budget-5 | Copies and restores cannot reuse a unit | nightly | |
+| budget-5 | A shared count reserves each unit once | nightly | |
 | budget-6 | Offline allocations are disjoint and never reissued | nightly | |
 | budget-7 | A batch reserves before any member signs | pull request | |
 | budget-8 | A restored key starts at the on-chain floor | pull request | |
 | budget-9 | The exit reserve keeps every coin spendable | pull request | |
+| budget-10 | No report or failure returns a signing unit | pull request | |
+| budget-11 | A changed transaction is a new signing operation | pull request | |
+| budget-12 | Each signing copy stops at its copy share | pull request | |
 | transaction-1 | The signer computes every digest | pull request | |
 | transaction-2 | Repeated and null outpoints are refused | pull request | |
 | transaction-3 | Claimed values match the committed delta | pull request | |
@@ -1037,6 +1231,7 @@ retry whose reply fitted the transport [^keystone-44].
 | device-5 | Reply space counts only unsigned inputs | pull request | construction |
 | device-6 | The physical boundary is tested or recorded | release device | |
 | device-7 | The release binds every tested artifact | release device | |
+| device-8 | A device checks every signature itself | pull request, release device | construction |
 
 ## Format
 
@@ -1059,9 +1254,9 @@ and a number, such as `release-4`. Its fields are:
 A test counts as evidence only after it runs its negative control and
 shows that the control fails.
 
-Some properties test SHOULD rules: release-13, budget-9, and the extension
-case of address-10. An implementation records a failure of a SHOULD rule as a
-deviation that it justifies, not as non-conformance.
+Some properties test recommendations, not requirements: budget-9, and the
+extension case of address-10. An implementation records a failure of a
+recommendation as a deviation that it justifies, not as non-conformance.
 
 The pass conditions of release-10, release-11 and device-6 accept a
 recorded exclusion in place of a result. Under release-10 and release-11,
@@ -1076,6 +1271,20 @@ against conformance.
 An implementation that lacks a function, such as a wallet without device
 support, omits the properties of that function and states which
 properties it omits.
+
+## Coverage of signer correctness
+
+Each failure of "Signer correctness" has properties that test the rules
+that close it:
+
+| Failure | Properties |
+|---------|------------|
+| A computation fault releases a signature in which a one-time key signs a second value | key-5, release-2, release-3, release-4, release-5, release-8, release-9, release-10, release-11, release-14, release-15, device-3, device-6, device-8 |
+| A signer releases a second qualifying counter for one one-time key | release-6, release-7, release-14, transaction-11, device-8 |
+| A signing path skips the checks of the release rule | release-1, release-11, release-12, context-2, device-2, device-3, device-7, device-8 |
+| A rollback, clone, restore or retry loses a signature from the count, and the key exceeds its signing budget | budget-1, budget-2, budget-3, budget-4, budget-5, budget-6, budget-7, budget-8, budget-10, budget-11, budget-12 |
+| Secret key material or a key-equivalent value leaves the signer | key-7, release-13 |
+| A host or a server obtains a signature for a transaction that the user did not approve | context-1, context-2, context-3, transaction-1, transaction-2, transaction-3, transaction-4, transaction-5, transaction-6, transaction-7, transaction-8, transaction-9 |
 
 ## Key derivation and generation properties
 
@@ -1193,6 +1402,8 @@ properties it omits.
 * **Negative control:** Remove one erasure, such as that of a keyed hash
   state; the scan finds the value.
 * **Tier:** pull request for software; release device for device memory.
+* **Construction:** Under the proposal of valargroup/zips#38, the scan also
+  covers the 40-byte secret $K$ [^zips-38].
 
 ## Signing contexts properties
 
@@ -1525,8 +1736,7 @@ properties it omits.
 
 * **Requirement:** "Counting".
 * **Property:** Revising, partly approving, cancelling or letting expire a
-  payment leaves every reservation in place, and no operation lowers a
-  count.
+  payment leaves every reservation in place, and nothing lowers a count.
 * **Method:** Propose one coin to address A, sign and cancel; propose the
   same coin to address B, sign and store. Approve part of a payment, reopen
   and retry. Let a signed payment expire.
@@ -1539,8 +1749,8 @@ properties it omits.
 
 ### budget-3: Crashes consume units; retries resend saved bytes
 
-* **Requirement:** "Signing units"; the crash table of "Rationale for the
-  signing budget".
+* **Requirement:** "Signing units"; "Saved replies"; the crash table of
+  "Rationale for the signing budget".
 * **Property:** A crash at any point after a reservation consumes the unit.
   A retry of a completed operation returns its saved bytes and starts no
   computation. A retry that computes again reserves a new unit.
@@ -1568,22 +1778,24 @@ properties it omits.
   fails as corrupted data.
 * **Tier:** pull request.
 
-### budget-5: Copies and restores cannot reuse a unit
+### budget-5: A shared count reserves each unit once
 
-* **Requirement:** "Copies and restores".
-* **Property:** Across threads, processes, restored databases and cloned
-  devices, every computation has its own signing unit below the budget, and
-  no restore of ordinary storage lowers the count.
-* **Method:** Generate interleavings of concurrent clients that ask for the
-  last units. Take a database snapshot, sign, and restore the snapshot.
-  Clone a device's state.
+* **Requirement:** "Counting"; "Copies and restores" (shared count).
+* **Property:** Across the threads and processes of one signing copy, every
+  computation has its own signing unit within the limit. Across every
+  signing copy of a shared count, every computation has its own signing
+  unit within the budget, and no restore of ordinary storage lowers the
+  shared count.
+* **Method:** Generate interleavings of concurrent clients of one signing
+  copy that ask for its last units. For a shared count, take a database
+  snapshot, sign, and restore the snapshot, and clone a device's state.
 * **Pass condition:** No two computations share a unit, the total stays
-  within the budget, and the first unit after a restore exceeds every unit
-  reserved before it.
-* **Negative control:** The sequence "reserve unit 0; sign; restore the
-  backup; reserve unit 0; sign" makes two signatures with one unit in a
-  wallet whose only count is in its database. Two copies with separate
-  databases can both sign with the last unit [^wl-469].
+  within the limit, and the first unit of a shared count after a restore
+  exceeds every unit reserved before it.
+* **Negative control:** A signer that reserves past the copy share from a
+  count in its database alone. The sequence "reserve unit 0; sign; restore
+  the backup; reserve unit 0; sign" makes two signatures with one unit of
+  the shared count.
 * **Tier:** nightly.
 
 ### budget-6: Offline allocations are disjoint and never reissued
@@ -1642,6 +1854,70 @@ properties it omits.
 * **Negative control:** A wallet without the reserve issues the key's
   receiver again, and the next payment leaves a coin that the key cannot
   sign for.
+* **Tier:** pull request.
+
+### budget-10: No report or failure returns a signing unit
+
+* **Requirement:** "Counting" (no returned unit); "Signing units".
+* **Property:** After a reservation, no timeout, failed or dropped
+  broadcast, lost reply or report from a server returns the signing unit. A
+  released signature keeps its unit whether or not it reaches the chain.
+* **Method:** Run the wallet against a test index server that drops a
+  broadcast, reports a broadcast as failed, reports a broadcast transaction
+  as not mined or expired, and shows the wallet a coin that does not exist.
+  Time out the signer, and lose its reply. After each event, let the wallet
+  retry, and let it build a new payment for the same coin.
+* **Pass condition:** No count falls. After every sequence, each count
+  equals the number of computations of its key that the event trace shows.
+* **Negative control:** A wallet that returns the signing unit when the
+  server reports a transaction as not mined. A server that repeats the
+  report each time the wallet builds a new transaction for the same coin
+  collects any number of signatures, and the count stays at one.
+* **Tier:** pull request.
+
+### budget-11: A changed transaction is a new signing operation
+
+* **Requirement:** "Saved replies".
+* **Property:** A request whose transaction differs in any field that $M$
+  commits to never receives a saved reply. It reserves a new signing unit
+  before its computation, or the wallet refuses it.
+* **Method:** Complete a signing operation, and retry it unchanged as the
+  positive case. Then change one field of the transaction at a time: an
+  output value, an output receiver, the fee, the lock time, the expiry
+  height and another input. Send each changed request under the payment and
+  the operation identifier of the first.
+* **Pass condition:** The unchanged retry returns the saved bytes with no
+  computation. Each changed request reserves a new signing unit before its
+  computation, or is refused, and receives none of the saved bytes. After
+  every sequence, each count equals the number of computations of its key
+  that the event trace shows.
+* **Negative control:** A wallet that keys its reservations by payment
+  signs the changed transaction under the first signing unit, and the count
+  falls one below the number of computations.
+* **Tier:** pull request.
+
+### budget-12: Each signing copy stops at its copy share
+
+* **Requirement:** "Copies and restores" (copy share); "Restore from the
+  seed".
+* **Property:** Unless a key's signing copies reserve from a shared count,
+  no signing copy reserves more signing units of the key than the copy
+  share: $2^{17}$ for a regular key and $2^{24}$ for a high-volume key. A
+  wallet restored from its seed, and a device that signs on its own, each
+  stop at their own copy share.
+* **Method:** For each profile, set a key's count to one below the copy
+  share, sign once, and request again. Restore the seed into a new wallet
+  after $k$ spends of the key on chain, and sign until the wallet refuses.
+  Let a device that signs whole PCZTs on its own sign until it refuses,
+  with a test build that lowers its copy share.
+* **Pass condition:** Each signing copy signs once at one below the copy
+  share, and then refuses with no computation. The restored wallet makes at
+  most the copy share minus $k$ signatures. The device refuses at its own
+  copy share, whatever its host has charged.
+* **Negative control:** A wallet that limits each signing copy to the whole
+  budget lets two copies of one seed make twice the budget with one key. A
+  device that keeps no count of its own signs without limit while its host
+  charges nothing.
 * **Tier:** pull request.
 
 ## Transaction construction and PCZT signing properties
@@ -2208,6 +2484,29 @@ on Testnet and Regtest.
   binding check fails.
 * **Tier:** release device.
 
+### device-8: A device checks every signature itself
+
+* **Requirement:** "Hardware devices and transport" (checks on the
+  device); "Release rule"; "Rules for wallets and devices".
+* **Property:** With the host's verification removed, the device still
+  releases only the honest signature or no byte, under one fault in one
+  computation and under a second qualifying counter at any layer.
+* **Method:** On an emulator or a host build of the firmware, with the
+  fault selector of "Test interfaces", inject one fault per site class into
+  one computation. Make both computations take the second qualifying
+  counter at each layer that has a counter. Pass every byte that the device
+  sends to the test unchecked, and capture the transport.
+* **Pass condition:** Every faulted run sends the honest signature or zero
+  bytes. No run sends a signature whose counter at some layer is not the
+  smallest.
+* **Negative control:** A firmware that computes each signature once and
+  relies on the host's verification sends a signature that it computed
+  with one wrong FORS tree node, and the host's verification accepts it.
+* **Tier:** pull request on an emulator or a host build of the firmware;
+  release device.
+* **Construction:** Under a checksum at every layer, the counter cases do
+  not apply.
+
 
 # Test interfaces
 
@@ -2281,9 +2580,12 @@ The budget owner sits behind a test interface that supports:
 * clones of the database and of device state;
 * an anchor that is unavailable or fails authentication;
 * offline allocations and a device's next unit;
-* loss or replay of saved replies.
+* loss or replay of saved replies;
+* signing copies with separate counts, and a test copy share;
+* a test index server that drops a broadcast, reports a failure, reports a
+  transaction as not mined and shows coins that do not exist.
 
-The authoritative anchor stays outside the wallet's database. The model may
+The anchor of a shared count stays outside the wallet's database. The model may
 emulate a hardware counter or a service, but release evidence uses the
 mechanism that ships.
 
@@ -2298,7 +2600,8 @@ build.
 Model-based tests generate sequences of reservation, authentication,
 computation, comparison, verification, counter check, commitment and
 release, with crashes between any two events, lost replies and retries,
-failing batches, concurrent requests, backup restores and clones, offline
+changed transactions, reports from a test index server, failing batches,
+concurrent requests, backup restores and clones, signing copies, offline
 allocations, anchor loss and faults. An independent reference model checks
 these invariants after every step:
 
@@ -2308,7 +2611,10 @@ every start of secret work has one earlier committed reservation
 no signing unit starts two computations
 no released signature uses a consumed or foreign signing unit
 a failure after a reservation never returns the signing unit
+no report, timeout or lost reply lowers a count
 a retry without a new reservation returns the saved bytes unchanged
+a saved reply answers only a request with its public key and M
+no signing copy reserves more than its copy share without a shared count
 every failure has zero observable output bytes
 every release follows all checks, in order
 ```
@@ -2351,11 +2657,11 @@ Each run of a property records:
 * **Unreachable copies.** Erasure tests cannot reach stack copies that a
   move leaves, or exit paths that a device SDK runs without the
   application's code [^bonsai-25] [^bonsai-28].
-* **Copies outside the wallet.** No test of one wallet detects a copy of
-  its seed on a device it does not control. The budget covers all copies,
-  but only the copies that share a budget owner are counted.
-* **Restore from the seed.** The on-chain floor of budget-8 misses
-  signatures that never reached the chain.
+* **Signing copies.** No test of one wallet counts the signing copies of
+  its seed. Copy shares keep a key within its budget only while at most
+  $\mathsf{MaxSignerCopies}$ signing copies of the seed sign. A restore of
+  a wallet's storage that the wallet cannot detect, such as one by the
+  operating system, starts a signing copy that no one counts.
 * **Misstated heights.** Current wallets fail settlement-6, because they check
   no header chain with proof of work.
 * **Coverage.** A property test covers the cases its generators produce. A
@@ -2370,24 +2676,25 @@ Each run of a property records:
 * **Construction.** The signature scheme may keep the fixed digit sum at
   every layer, use a checksum at the top layer only, or use a checksum at
   every layer. The choice changes release-3, release-6, release-14,
-  release-15, key-1, device-1 and device-5, as their Construction fields
-  state.
+  release-15, key-1, device-1, device-5 and device-8, as their Construction
+  fields state.
 * **Key-generation input.** valargroup/zips#38 proposes one 40-byte secret
   $K$ and a derived public seed [^zips-38]. If it is adopted, "Derivation"
-  must define how it produces $K$ from the seed, key-1 and device-4
-  change, and the erasure of $K$ after use may become a MUST instead of a
-  SHOULD.
+  must define how it produces $K$ from the seed, and key-1, key-7 and
+  device-4 change.
 * **Budget numbers.** At $2^{21}$ signatures the average regular key holds
   162.8 bits, but the weakest 0.1% of regular keys hold 158.0 bits
   [^draft-bonsai]. valargroup/zips#36 keeps $2^{21}$ and states the
   security level as an average over keys [^zips-36]. The alternative lowers
   the regular budget to $2^{20.5}$ [^wl-469]. Only the lower budget changes
-  the limits of "Counting" and budget-1.
-* **Restored-key floor.** The on-chain floor of "Restore from the seed"
-  does not meet the recovery rule of the signature ZIP [^draft-bonsai]
-  [^wl-469]. A count shared by every copy of the seed, disjoint
-  allocations, or a margin for signatures that never reached the chain
-  could close the gap. Which of them this ZIP requires is open.
+  the limits of "Counting", the copy share, budget-1 and budget-12. A copy
+  share needs a budget that $\mathsf{MaxSignerCopies}$ divides, so a lower
+  budget would be stated as such an integer.
+* **Signing copies.** A wallet cannot count the signing copies of its seed,
+  so its user has to keep to $\mathsf{MaxSignerCopies}$. How a wallet
+  tells its user this limit is open. Who runs a shared count for a signer
+  that needs the whole budget, and how a wallet authenticates it, are open
+  too.
 * **Header proof of work.** Closing settlement-6 needs the full block at the
   stated height, or an inclusion proof, checked against a header chain with
   proof of work [^wl-470]. Whether wallets must do this is open. Until it is
@@ -2458,6 +2765,8 @@ been merged.
 [^bip-0173]: [BIP 173: Base32 address format for native v0-16 witness outputs](https://github.com/bitcoin/bips/blob/master/bip-0173.mediawiki)
 
 [^bip-0350]: [BIP 350: Bech32m format for v1+ witness addresses](https://github.com/bitcoin/bips/blob/master/bip-0350.mediawiki)
+
+[^grafting-trees]: [Laurent Castelnovi, Ange Martinelli and Thomas Prest. "Grafting Trees: a Fault Attack against the SPHINCS framework". PQCrypto 2018. IACR ePrint 2018/102](https://eprint.iacr.org/2018/102)
 
 [^zips-27]: [valargroup/zips#27: Draft ZIP: Post-Quantum Transparent Key Derivation (closed)](https://github.com/valargroup/zips/pull/27)
 
