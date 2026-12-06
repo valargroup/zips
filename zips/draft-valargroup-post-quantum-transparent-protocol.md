@@ -602,6 +602,17 @@ In addition:
   coinbase transaction is subject to the same maturity rule as a legacy
   coin created by one: it MUST NOT be spent by a transaction in a block
   fewer than 100 blocks after it [^protocol-txnconsensus].
+* For a coinbase transaction, the transparent outputs used in the total
+  output value definition in § 7.1.2 'Transaction Consensus Rules'
+  [^protocol-txnconsensus] are the entries in `tx_out` and `pq_out` of its
+  transparent bundle. This amends "Coinbase accounting values" in ZIP 248
+  [^zip-0248], which names `tx_out` only, and gives the total that
+  [Value pool delta] uses.
+* The funding stream and lockbox disbursement rules
+  [^protocol-fundingstreams] read only the legacy outputs among a coinbase
+  transaction's transparent outputs. A PQ output has no `scriptPubKey`, so
+  it never pays a recipient address in the prescribed way, and it never
+  counts as an output that those rules require.
 * For the rule that a transaction with one or more transparent inputs from
   coinbase transactions MUST have no transparent outputs
   [^protocol-txnconsensus], PQ inputs count as transparent inputs and PQ
@@ -867,8 +878,6 @@ script of 15,763 bytes, which allows two checks, and counts 15,808 bytes or
 * **`OP_NOP1` to `OP_NOP10` in a body.** They are no-ops today, and this
   specification and the reference implementation leave them so. Rejecting
   them in a body would keep them available for later use.
-* **Coinbase PQ outputs.** Whether a coinbase transaction should be allowed
-  to pay PQ outputs from activation.
 * **Fees.** At the conventional rate, spending one single-key PQ output
   costs 53 logical actions, about 26 times a minimum-size legacy payment.
   The alternative is a discount for signature bytes, which would also
@@ -1143,6 +1152,8 @@ review yet [^draft-bonsai]. Deployment of this ZIP depends on that review.
 [^protocol]: [Zcash Protocol Specification, Version 2026.8.0 [NU6.3] or later](protocol/protocol.pdf)
 
 [^protocol-txnconsensus]: [Zcash Protocol Specification, Version 2026.8.0 [NU6.3]. Section 7.1.2: Transaction Consensus Rules](protocol/protocol.pdf#txnconsensus)
+
+[^protocol-fundingstreams]: [Zcash Protocol Specification, Version 2026.8.0 [NU6.3]. Section 7.10: Payment of Funding Streams, Deferred Lockbox, and Lockbox Disbursement](protocol/protocol.pdf#fundingstreams)
 
 [^protocol-blockheader]: [Zcash Protocol Specification, Version 2026.8.0 [NU6.3]. Block Header Encoding and Consensus](protocol/protocol.pdf#blockheader)
 
