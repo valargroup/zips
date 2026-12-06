@@ -88,7 +88,7 @@ sets take minutes to sign on a hardware wallet, and the fast sets at the
 node would relay and store.
 This proposal sizes a SPHINCS+ variant for the signing counts that Zcash
 and Ethereum keys have actually shown, and for signing on a hardware wallet
-in under 15 seconds (see "Rationale").
+(see "Hardware latency target").
 
 
 # Privacy Implications
@@ -111,7 +111,9 @@ in under 15 seconds (see "Rationale").
 * A key keeps that security for at least 2²¹ signatures made by a hardware
   wallet or phone, and at least 2²⁸ made by a server.
 * On a Ledger Nano S Plus, key setup and 90% of signatures each take at most
-  15 seconds, including transfer over USB.
+  the device latency target, including transfer over USB and the signer
+  release rule. That target awaits a measurement on the device (see
+  "Hardware latency target").
 * A key generated on a phone can be imported into a hardware wallet.
 * A signature is under 8,500 bytes, and every valid signature costs the
   verifier the same amount of hashing.
@@ -523,9 +525,84 @@ rule (see "Fixed digit sum").
 A signer MUST compute $R$ itself as specified in step 1, and MUST NOT sign
 with a randomizer chosen by another party.
 
-A signer that keeps a cache of tree nodes, including one held by another
-device, MUST check every node it reads from the cache against its own
-$\mathsf{PK.root}$ before releasing any part of a signature that depends on it.
+**Release rule.** A signer MUST NOT release any byte of a signature until
+all of the following checks pass:
+
+1. Two computations of the complete signature agree on every byte. The two
+   computations MUST NOT share any intermediate value other than the key
+   material, the nodes of the top tree and hash states prepared from the
+   public seed.
+2. The signature verifies under the signer's own public key.
+3. The long-lived key material, $\mathsf{SK.seed}$, $\mathsf{SK.prf}$, the
+   mode, $S$ and $\mathsf{PK.root}$, matches an integrity record that the
+   signer fixed at key generation.
+
+If a check fails, or signing fails, the signer MUST NOT release any byte of
+the signature. A signer that sends a signature in parts, such as a device
+that streams it over USB, MUST complete every check before it sends the
+first part.
+
+A signer MUST obtain $\mathsf{PK.root}$ by its own computation or from
+storage that only it can write. A signer MUST NOT export a new public key
+before two independent computations of $\mathsf{PK.root}$ agree.
+
+A signer that reads a value from a cache, such as a tree node kept between
+signatures or held by another device, MUST authenticate the value before
+its first use in a computation that a released byte depends on. The
+authentication MUST use a key that only the signer holds, MUST bind the
+value to the public key and to the value's address, and MUST be issued only
+after two computations of the value agreed. A tree root that matches its
+authenticated value counts as the second computation of that root in
+check 1. Verification of a finished signature does not authenticate a node
+of a lower tree or of a FORS tree.
+
+These rules protect against a single fault: one wrong value, in an
+intermediate value, a register or a control decision, during one signing
+operation or one key generation. They trust the signer's code, and the key
+material and integrity record as fixed at key generation. They do not
+cover persistent corruption that both computations share and that neither
+verification nor the integrity check detects, or a fault in the checks
+themselves. A signer that must resist those needs further measures, such as
+fault detection in its hardware.
+
+<details>
+<summary>
+
+### Rationale for the release rule
+</summary>
+
+Each one-time key in the hypertree signs one value: the FORS public key at
+its position, or the root of one tree in the layer below. A wrong value
+anywhere in the FORS trees or the two lower trees, which make up most of
+the signing work, changes the value that the one-time key above signs. The
+signature stays consistent: its authentication paths lead to the wrong
+value, the one-time key signs that value correctly, and the signature
+verifies. Honest signatures at the same position carry the correct value,
+so the one-time key has then signed two values (see "Fixed digit sum"). A
+counter search that skips the smallest qualifying counter has the same
+effect, and its signature also verifies. Verification after signing
+catches a wrong value only on the signature's own authentication paths and
+in the bytes it outputs, so verification alone does not prevent this.
+
+Two computations that share none of these intermediate values disagree
+whenever a single fault changes the bytes that one of them produces, so
+check 1 withholds the signature. Check 2 catches a wrong value in the top
+tree or in a prepared hash state, which the two computations share: a
+verifier prepares its own hash states, and a wrong top-tree node on the
+signature's path gives a root other than $\mathsf{PK.root}$. A wrong bit in
+stored $\mathsf{SK.prf}$ or in the mode changes every later signature of a
+regular key in the same way: both computations agree and the signature
+verifies, yet the one-time keys of the upper layers sign roots that differ
+from the honest ones. Check 3 catches this. A fault during key generation
+can give a public key that the honest key cannot reproduce, and so an
+address whose funds the owner cannot spend after a restart. The rule on
+export catches this.
+
+The cost is a second computation of each signature. In software, a signer
+that follows the release rule takes about twice the signing time of one
+that does not. This cost is why the hardware latency target awaits
+measurement (see "Hardware latency target").
+</details>
 
 **Signing budget.** A signer MUST NOT make more than $2^{21}$ signatures with
 a regular key or $2^{28}$ with a high-volume key. The budget covers all
@@ -967,13 +1044,32 @@ beats:
 1. A signature under 8,500 bytes and a message digest of at most 512 bits.
 2. 160 bits of FORS security up to 2²¹ signatures for a regular signer and
    2²⁸ for a high-volume signer.
-3. On a Ledger Nano S Plus, regular key setup within 15 s and 90% of
-   signatures within 15 s, including the USB transfer.
+3. On a Ledger Nano S Plus, regular key setup within 30 s and 90% of
+   signatures within 25 s, including the USB transfer, in the timing model
+   of the search [^Bonsai-workbench]. These are the model's limits, not a
+   settled target (see "Hardware latency target").
 4. On a 4-vCPU x86-64 server without SHA-NI, high-volume key setup within
    10 s and signing within 1 s.
 
 Among the layouts that pass, we pick by a fixed rate between signature
 size and verifier work.
+
+### Hardware latency target
+
+The timing model of the search predicts 21.2 s for regular key setup and
+24.8 s for signing at the 90th percentile of the chosen layout on a Ledger
+Nano S Plus. Under limits of 15 s for both, the model admits no layout. A
+Ledger Nano S Plus measured 11.10 s for setup and 13.08 s for signing at the
+90th percentile (see "Why choose a custom scheme over leanSPHINCS, SPHINCS-G
+or BLINCS?"), with an earlier build of the signer that does not follow the
+release rule (see "Signing"). The release rule computes every signature
+twice, which in software takes about twice the signing time.
+
+This draft therefore does not set the device latency target. The target,
+and the layout if the target excludes the chosen one, await three steps: a
+measurement of key setup and signing with the release rule on the device, a
+timing model fitted to that measurement, and a rerun of the search under
+the target. A different layout would change every key and signature.
 
 ### Pricing bandwidth against verification
 
