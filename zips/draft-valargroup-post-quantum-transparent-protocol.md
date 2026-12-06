@@ -319,7 +319,7 @@ is spent twice, apply to PQ inputs as they do to legacy inputs, over the
 one set of coins.
 
 An outpoint MUST NOT appear more than once among the `prevout_hash` and
-`prevout_index` fields of a transaction's legacy and PQ inputs. This
+`prevout_index` fields of a v7 transaction's legacy and PQ inputs. This
 forbids a repeat within `tx_in_effecting`, a repeat within
 `pq_in_effecting`, and one outpoint in both.
 
