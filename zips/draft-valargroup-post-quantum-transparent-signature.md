@@ -113,8 +113,8 @@ in under 15 seconds (see "Rationale").
 * On a Ledger Nano S Plus, key setup and 90% of signatures each take at most
   15 seconds, including transfer over USB.
 * A key generated on a phone can be imported into a hardware wallet.
-* A signature is under 8,500 bytes, and every valid signature costs the
-  verifier the same amount of hashing.
+* A signature is under 8,500 bytes, and every valid signature of a message
+  of a given length costs the verifier the same amount of hashing.
 
 # Non-Requirements
 
@@ -1004,8 +1004,11 @@ smaller is worth up to 20% more verifier hashing. A layout's cost against
 another is its relative change in bytes plus half its relative change in
 verifier hashes; below zero, it is the better layout. Verifier work is
 counted in hash blocks, a SHA-512 block weighing 1.7 SHA-256 blocks. The
-chosen layout needs 849 such blocks, 4.0 times fewer than SHA2-192s
-[^evidence-bonsai-model].
+chosen layout's tree work needs 854 such blocks: 441 SHA-256 and 243
+SHA-512 compressions, each counted with its padding, once the public seed's
+blocks are prepared. A whole verification of a 52- or 55-byte message,
+with the message digest and the two seed blocks, needs 864. That is about
+four times fewer than SHA2-192s [^evidence-bonsai-model].
 
 Earlier measurements rejected Winternitz width 16 at this rate. On a
 previous four-layer layout, width 16 made signatures 11.8% smaller but
@@ -1040,9 +1043,9 @@ Its neighbours, all with 53 chains:
 
 | Bytes | Layers · FORS | Setting | Signing, 90th percentile (model) | Regular lifetime | High-volume lifetime | Verifier hashes | 2:1 cost against the chosen layout |
 |------:|---------------|---------|---------------------------------:|-----------------:|---------------------:|----------------:|-----------------------------------:|
-| 7,792 | 16, 7, 8 · 18×10 | lower prune 0, 1 · grinding 2 · digit sum 227 | 24.9 s | 2²¹·⁶ | 2²⁸·² | 863 | +0.53% |
-| **7,812 (chosen)** | 16, 8, 8 · 18×10 | lower prune 1, 1 · grinding 0 · digit sum 232 | 24.8 s | 2²¹·⁵ | 2²⁸·⁸ | 849 | |
-| 7,852 | 16, 8, 8 · 20×9 | lower prune 0, 1 · grinding 1 · digit sum 230 | 24.9 s | 2²¹·⁶ | 2²⁸·¹ | 859 | +1.08% |
+| 7,792 | 16, 7, 8 · 18×10 | lower prune 0, 1 · grinding 2 · digit sum 227 | 24.9 s | 2²¹·⁶ | 2²⁸·² | 867 | +0.52% |
+| **7,812 (chosen)** | 16, 8, 8 · 18×10 | lower prune 1, 1 · grinding 0 · digit sum 232 | 24.8 s | 2²¹·⁵ | 2²⁸·⁸ | 854 | |
+| 7,852 | 16, 8, 8 · 20×9 | lower prune 0, 1 · grinding 1 · digit sum 230 | 24.9 s | 2²¹·⁶ | 2²⁸·¹ | 862 | +0.98% |
 
 The search runs in the Bonsai workbench [^Bonsai-workbench] from the same
 model that gives the figures above [^evidence-bonsai-model]. The
@@ -1119,9 +1122,10 @@ adopt it because:
   spans six blocks. A collision in that chaining value therefore costs
   about 2¹²⁸, with no margin above its own target (see "Choice of SHA-2").
 * **Its verifier does about four times the hashing.** A verification takes
-  about 3,400 BLAKE3 compressions, against 849 hash blocks for
-  Bonsai. At our 2:1 rate, halving the signature does not pay for that
-  much extra hashing (see "Pricing bandwidth against verification").
+  about 3,400 BLAKE3 compressions, against 864 hash blocks for a Bonsai
+  verification of a 52-byte message. At our 2:1 rate, halving the
+  signature does not pay for that much extra hashing (see "Pricing
+  bandwidth against verification").
 
 
 # Reference implementation
