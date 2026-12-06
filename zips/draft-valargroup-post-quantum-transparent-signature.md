@@ -54,9 +54,12 @@ ECDSA can no longer be trusted. It uses BLAKE2s and BLAKE2b truncated to
 hypertree of heights 16, 8 and 8, for 7,812-byte signatures and 40-byte
 public keys.
 
+The Post-Quantum Transparent Protocol draft [^draft-pq-protocol] specifies
+the spends that use this scheme, including the message those spends sign.
+
 One signature format serves two kinds of signer. A regular signer, for regular users that prunes the hypertree so that key setup and
-signing is faster. A high-volume signer, for exchanges,
-mining pools that builds the whole hypertree and gets a
+signing is faster. A high-volume signer for specialized automated usecases
+such as for exchanges and mining pools; it builds the whole hypertree and gets a
 larger signing budget. Verifiers treat both the same.
 
 These parameters were chosen to keep
@@ -119,9 +122,11 @@ in under 15 seconds (see "Rationale").
 
 # Non-Requirements
 
-* Zcash protocol integration, to be covered by a separate ZIP: transaction
-  formats, scripts or address encodings, fees and limits, and derivation of
-  keys from a wallet's seed phrase.
+* Transaction formats, scripts, address encodings, fees and limits. Those
+  are specified by the Post-Quantum Transparent Protocol draft
+  [^draft-pq-protocol].
+* Derivation of keys from a wallet's seed phrase, and how a wallet
+  generates addresses in advance and scans for them on recovery.
 
 # Overview of the construction
 
@@ -520,8 +525,10 @@ A signature is computed from $\mathsf{SK.seed}$, $\mathsf{SK.prf}$, $\mathsf{PK}
 the mode and a message $M : \mathbb{B}^{\mathbb{Y}}$.
 
 The message is signed as given. It is not hashed beforehand, and no
-context string or length is added to it. A protocol that uses this scheme
-defines $M$, and is responsible for keeping the messages it signs for
+context string or length is added to it. A transparent spend uses the
+message defined by the Post-Quantum Transparent Protocol draft
+[^draft-pq-protocol]. Any other protocol that uses this scheme defines its
+own $M$, and is responsible for keeping the messages it signs for
 different purposes distinct.
 
 1. **Randomizer and position.** For $c$ from 0 upward, let $R$ be randomizer
@@ -629,8 +636,10 @@ The size is $20 + 20k(a + 1) + d(4 + 20\ell) + 20h = 20 + 3{,}960 + 3{,}192 + 64
 
 # Deployment
 
-This ZIP specifies a signature scheme only. Its deployment will be
-specified by the ZIP that integrates it into the transparent protocol.
+Deployment of this scheme for transparent spends is specified by the
+Post-Quantum Transparent Protocol draft [^draft-pq-protocol]. That draft
+schedules it as part of NU8. Deployment depends on an independent security
+review of this scheme.
 
 
 # Rationale
@@ -1245,6 +1254,8 @@ The Bonsai repository [^Bonsai-code] holds a Rust implementation, the
 [^BCP14]: [Information on BCP 14 — "RFC 2119: Key words for use in RFCs to Indicate Requirement Levels" and "RFC 8174: Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words"](https://www.rfc-editor.org/info/bcp14)
 
 [^protocol]: [Zcash Protocol Specification, Version 2025.6.2 [NU6.1] or later](protocol/protocol.pdf)
+
+[^draft-pq-protocol]: Draft ZIP: Post-Quantum Transparent Protocol. [zcash/zips pull request 1518](https://github.com/zcash/zips/pull/1518).
 
 [^zip-2005]: [ZIP 2005: Ironwood Quantum Recoverability](zip-2005.md)
 
