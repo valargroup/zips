@@ -497,8 +497,9 @@ the first argument at the bottom. A body may contain only the opcodes of
 except as this section and [Signature checks] specify. There are no
 optional verification flags.
 
-The following rules depend on the body alone. They apply to every opcode
-in the body, whether or not it would be executed:
+Rules 1 to 4 depend on the body alone. They apply to every opcode in the
+body, whether or not it would be executed. Rules 5 to 11 apply as the body
+executes.
 
 1. Every byte in opcode position MUST be defined in [Opcode table]. The
    bytes that a push carries are data, not opcodes.
@@ -510,9 +511,6 @@ in the body, whether or not it would be executed:
    matched yet, and MUST have one to match.
 4. Every opcode that is not a push counts as one operation towards the
    operation limit.
-
-The following rules apply as the body executes:
-
 5. The item that an executed `OP_IF` or `OP_NOTIF` consumes MUST be either
    empty or the single byte `0x01`.
 6. Every item that an opcode reads as a number MUST be minimally encoded
