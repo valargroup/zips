@@ -626,12 +626,12 @@ Ledger and server signing are 90th percentiles, except the SLH-DSA sets on
 the Ledger, which signed once each [^evidence-site-benchmarks]
 [^evidence-bonsai-hardware-wallets] [^evidence-ledger-slh-dsa-sha2]
 [^evidence-ledger-hash-alternatives]. Verifier work is modeled in hash
-blocks (see "Pricing bandwidth against verification")
-[^evidence-bonsai-model], with the hash functions that FIPS 205 assigns
-to each set: SHA-256 for every hash of the 128-bit sets, and SHA-512 for
-the hashes that build tree nodes and compress public keys in the 192-bit
-sets [^FIPS205]. The cited model prices those hashes of the 128-bit sets
-as SHA-512 blocks too, which gives 2.8× and 7.7×.
+blocks, relative to Bonsai's 849 (see "Pricing bandwidth against
+verification") [^evidence-bonsai-model], with the hash functions that
+FIPS 205 assigns to each set: SHA-256 for every hash of the 128-bit sets,
+and SHA-512 for the hashes that build tree nodes and compress public keys
+in the 192-bit sets [^FIPS205]. The cited model prices those hashes of
+the 128-bit sets as SHA-512 blocks too, which gives 2.8× and 7.7×.
 
 Bonsai's timing figures come from earlier builds, and none of these builds
 produces the signatures specified here. The Ledger figure is the 90th
@@ -640,7 +640,8 @@ build whose labels predate their v1 numbering. Those labels have the same
 lengths, but they derive different keys, so each message takes a different
 number of randomizer and counter trials. The server figure comes from the
 7,860-byte build, which appended a 48-byte binding of the public key and
-message to each signature. The mobile figures record no build. The Bonsai
+message to each signature. The mobile figures record 7,860-byte
+signatures, so they come from that build too. The Bonsai
 repository lists each measured build with its samples
 [^Bonsai-measurements]. Measurements of the specified construction on a
 Nano S Plus and on a server without SHA-NI are pending.
@@ -879,12 +880,14 @@ key generated on a phone from being imported into a hardware wallet.
 ### Hypertree pruning
 
 The top tree's 2¹⁶ one-time keys take about 3 s to build on four server
-vCPUs [^evidence-site-benchmarks] but an estimated 24 minutes on a Ledger
-Nano S Plus, scaled from the measured setup of a 2⁹ slice
-[^evidence-bonsai-hardware-wallets]. A regular signer therefore fixes some
-bits of the position and signs only from positions that have them. It
-builds only the parts of the trees those positions use, and retries the
-randomizer until the message digest selects one of them.
+vCPUs with the 7,860-byte build [^evidence-site-benchmarks] but an
+estimated 24 minutes on a Ledger Nano S Plus, scaled from the 11.1 s
+setup of a 2⁹ slice by the December 4, 2026 build
+[^evidence-bonsai-hardware-wallets] (see "Custom parameters"). A regular
+signer therefore fixes some bits of the position and signs only from
+positions that have them. It builds only the parts of the trees those
+positions use, and retries the randomizer until the message digest
+selects one of them.
 
 | Layer | Height | Pruned bits | Keys built | Saves |
 |-------|-------:|------------:|-----------:|-------|
@@ -1036,7 +1039,7 @@ trades bytes against signing time and verifier work:
 | Parameter | Value | What sets it |
 |-----------|-------|--------------|
 | Hash value size | 20 bytes | Second-preimage and DM-SPR margin; see "Why 160-bit internal hash values?" |
-| Top layer height | 16 | High-volume lifetime and key setup: all 2¹⁶ one-time keys build in about 3.1 s on four vCPUs, within 10 s. A Ledger builds a 2⁹ slice in 11.1 s. |
+| Top layer height | 16 | High-volume lifetime and key setup: all 2¹⁶ one-time keys build within 10 s, in about 3.1 s on four vCPUs with the 7,860-byte build. A Ledger built a 2⁹ slice in 11.1 s with the December 4 build. |
 | Number of layers | 3 | Size: each layer adds a 1,064-byte one-time signature plus its authentication path. |
 | Lower layer heights | 8, 8 | Signing time. A regular signer keeps 2⁷ of each lower tree's 2⁸ keys. |
 | FORS | 18 trees of height 10 | With h = 32, meets both lifetime targets, at 3,960 bytes. |
