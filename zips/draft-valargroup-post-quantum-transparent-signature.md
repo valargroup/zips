@@ -657,8 +657,8 @@ SPHINCS+ is proven unforgeable, including against quantum attackers, from
 a few properties of its hash functions and of the pseudorandom function
 that derives its secrets [^SPHINCS+] [^HK22]. No proof yet covers this
 construction as a whole. The open machine-checked work in the Bonsai
-repository models an earlier 7,860-byte construction, bounds only FORS
-coverage and does not prove unforgeability [^Bonsai-security]. The design
+repository models an earlier 7,860-byte construction and does not prove
+unforgeability [^Bonsai-security]. The design
 goal is that a forgery requires breaking one of the same properties. Three
 of them set the parameters, and each is sized to cost 160 bits:
 
