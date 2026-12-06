@@ -711,11 +711,11 @@ using that allocation or move to a new key [^draft-bonsai].
 
 ### Restore from the seed
 
-A wallet restored from its seed MUST set the count of each key to at least
-the number of spends of that key's coins that it finds on chain, and to at
-least any count that it still holds. A restore that does not keep the
-wallet's database is a new signing copy. The floor then charges the
-on-chain signatures of earlier signing copies to its copy share as well.
+A wallet restored from its seed MUST NOT lower any count that it still
+holds. A restore that does not keep the wallet's database is a new signing
+copy: each of its keys starts with a count of zero and a fresh copy share.
+A wallet MUST NOT charge the on-chain spends of earlier signing copies to
+the share of a new signing copy.
 
 ### Exit reserve
 
@@ -787,15 +787,18 @@ a revised transaction under the unit of the first, and its count would
 miss one signature.
 
 Every spend of a key's coin on chain carries one signature of that key, so
-the on-chain floor is a lower bound that any restore can compute. Copy
-shares do not need the floor. The floor charges the new signing copy for
-signatures that earlier copies made, which is the safe direction, and the
-reference wallet uses it [^wl-469]. Each coin of a single-key body needs
+the on-chain count of spends is a lower bound on the signatures of all
+copies together. Copy shares do not need it. Each copy's share bounds its
+own signatures, and at most $\mathsf{MaxSignerCopies}$ copies bound the
+total. Charging other copies' spends to a new copy's share would count
+those signatures twice and could exhaust a fresh share before it signs, so
+the reference wallet starts a new copy at zero [^wl-469]. Each coin of a single-key body needs
 one signature to spend, so the exit reserve keeps one signing unit for
 each unspent coin. The reference wallet has no exit reserve yet [^wl-469].
 
-The reference wallet keeps the count in its database and reserves a unit
-before each signer call [^wl-469]. It has no shared count yet, and a device
+The reference wallet keeps the count in its database, reserves a unit
+before each signer call, and refuses a key once its count reaches the copy
+share [^wl-469]. It has no shared count yet, and a device
 that signs on its own keeps no count yet [^wl-469].
 </details>
 
@@ -1191,7 +1194,7 @@ retry whose reply fitted the transport [^keystone-44].
 | budget-5 | A shared count reserves each unit once | nightly | |
 | budget-6 | Offline allocations are disjoint and never reissued | nightly | |
 | budget-7 | A batch reserves before any member signs | pull request | |
-| budget-8 | A restored key starts at the on-chain floor | pull request | |
+| budget-8 | A restore keeps its counts or starts a new copy | pull request | |
 | budget-9 | The exit reserve keeps every coin spendable | pull request | |
 | budget-10 | No report or failure returns a signing unit | pull request | |
 | budget-11 | A changed transaction is a new signing operation | pull request | |
@@ -1827,17 +1830,21 @@ that close it:
   leaves the members before a crash uncounted.
 * **Tier:** pull request.
 
-### budget-8: A restored key starts at the on-chain floor
+### budget-8: A restore keeps its counts or starts a new copy
 
 * **Requirement:** "Restore from the seed".
-* **Property:** After a restore from the seed, the count of each key is at
-  least the number of spends of that key's coins on chain, and at least any
-  count the wallet still holds.
-* **Method:** Spend $k$ coins of one key. Restore the seed into a new
-  wallet and scan. Repeat with a stored count above $k$.
-* **Pass condition:** Each count is at least the larger of $k$ and the
-  stored count.
-* **Negative control:** A restored wallet that starts every count at zero.
+* **Property:** A restore that keeps the wallet's database keeps every
+  count. A restore without the database starts a new signing copy: each
+  key starts at zero with a fresh copy share, whatever the chain shows of
+  other copies' spends.
+* **Method:** Spend $k$ coins of one key from one copy. Restore the seed
+  into a new wallet and scan, then sign with the key. Separately, reopen a
+  wallet whose stored count is above $k$.
+* **Pass condition:** The new wallet's count of the key starts at zero and
+  its cap is the copy share. The reopened wallet's count is unchanged.
+* **Negative controls:** A restored wallet that charges the other copy's
+  $k$ spends to its own share. A reopened wallet that lowers a stored
+  count.
 * **Tier:** pull request.
 
 ### budget-9: The exit reserve keeps every coin spendable
@@ -2737,7 +2744,7 @@ been merged.
 * zakura-core/wallet-libraries#465: the wallet's approval rule on the
   checked signer [^wl-465].
 * zakura-core/wallet-libraries#469: a count of signing units in the wallet
-  database [^wl-469].
+  database, capped at the copy share for each key [^wl-469].
 * zakura-core/wallet-libraries#470: settlement on a linked scanned chain
   [^wl-470].
 * valargroup/keystone3-firmware#43: reply space for unsigned inputs only
