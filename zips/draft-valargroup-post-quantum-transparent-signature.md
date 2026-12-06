@@ -655,9 +655,11 @@ attacker assumed in "Why 160-bit internal hash values?".
 SPHINCS+ is proven unforgeable, including against quantum attackers, from
 a few properties of its hash functions and of the pseudorandom function
 that derives its secrets [^SPHINCS+] [^HK22]. No proof yet covers this
-construction as a whole; the design goal is that a forgery requires
-breaking one of the same properties. Three of them set the parameters, and
-each is sized to cost 160 bits:
+construction as a whole. The open machine-checked work in the Bonsai
+repository models an earlier 7,860-byte construction, bounds only FORS
+coverage and does not prove unforgeability [^Bonsai-security]. The design
+goal is that a forgery requires breaking one of the same properties. Three
+of them set the parameters, and each is sized to cost 160 bits:
 
 * **Output width (second-preimage resistance).** To forge, an attacker
   must find a new input that hashes to one of the values in a key's trees.
@@ -701,10 +703,15 @@ each is sized to cost 160 bits:
 
 The scheme is as strong as the weakest of these. Every tree and chain hash
 takes the key's public seed, and the digest takes the public key, so one
-hash call can aim at only one key. The per-key figure is therefore also
-roughly the chance that some key on the chain is forged, provided every
-key's public seed is its own and unpredictable and every key stays within
-its signing budget (see "Specification"). Secret values come from the
+hash call can aim at only one key, provided every key's public seed is its
+own and unpredictable. An attacker can still read every key's signatures
+from the chain and spend its whole effort on the key whose signing history
+leaves it weakest. Keys at the same signature count differ (see "Measuring
+FORS reuse"): at the regular signing budget, the weakest of 1,000 keys
+holds about 158 bits, and the weakest of 200,000 about 155 bits. The chance
+that some key on the chain is forged therefore follows the weakest key's
+figure, not the average, and only while every key stays within its signing
+budget (see "Specification"). Secret values come from the
 secret seeds through SHA-256 used as a pseudorandom function, and the
 secret seeds and randomizers through HMAC-SHA-512, so guessing them also
 costs 2¹⁶⁰.
@@ -734,7 +741,16 @@ evaluations in total. FIPS 205 rates its parameter sets with 16-byte hash
 values at NIST's category 1 [^FIPS205]. Bonsai's 20-byte values
 cost more to invert generically, but it claims no category: the
 construction, its pruning and its one-time-signature rules have not been
-analysed against the category definitions.
+analysed against the category definitions. Generic quantum search also
+applies to the property that weakens with use: a forger with no depth limit
+needs about the square root of the classical number of trials to find a
+digest that lands on revealed FORS leaves, so a key's FORS security against
+it is about half the bits in "Measuring FORS reuse". A regular key at 2²⁶
+signatures, 121.0 bits classically, then holds about 60.5. The same search
+can recover $\mathsf{SK.seed}$ from one revealed secret in about 2⁸⁰
+sequential evaluations, and $\mathsf{SK.seed}$ yields every one-time and
+FORS secret of the key. These are generic estimates, not costed quantum
+circuits.
 
 The construction departs from SLH-DSA in its fixed digit sum (see "Fixed
 digit sum") and in pruning (see "Hypertree pruning").
@@ -807,10 +823,13 @@ each layer is 76 bytes smaller, and the verifier hashes 140 times per
 layer instead of about 202, because a sum above the average leaves fewer
 steps to finish each chain.
 
-This construction is WOTS+C from SPHINCS+C [^SPHINCS+C], which proves it
-as secure as standard WOTS+. leanSPHINCS uses it as its one-time signature
-too. It was presented in NIST's standardization process but is not part of
-FIPS 205.
+This construction is WOTS+C from SPHINCS+C [^SPHINCS+C], whose proof shows
+WOTS+C as secure as standard WOTS+ in the instantiation that paper
+specifies. No published proof covers Bonsai's instantiation, in which the
+digit hash also requires a leading zero bit and shares its address with the
+first chain step of the same one-time key (see "Rationale for the hash
+inputs"). leanSPHINCS uses WOTS+C as its one-time signature too. It was
+presented in NIST's standardization process but is not part of FIPS 205.
 
 ## Signer profiles and per-key lifetime
 
@@ -894,7 +913,10 @@ consequences:
   "Specification"). A forger whose message lands outside the slice must
   authenticate a position under one of these nodes, which no one can
   compute from below. The one-time keys of the upper layers sign roots
-  that include them. No published proof covers this step.
+  that include them. No published proof covers this step. It assumes that
+  HMAC-SHA-512 is a pseudorandom function and that $\mathsf{T}$ is one-way
+  on a pseudorandom target, in addition to the second-preimage resistance
+  that SPHINCS+ assumes.
 * **The lifetime is shorter.** The key's own signatures fall on only 2²³
   positions, so its FORS instances are reused sooner: a regular key keeps
   160 bits to 2²¹·⁵ signatures, against 2²⁸·⁸ unpruned.
