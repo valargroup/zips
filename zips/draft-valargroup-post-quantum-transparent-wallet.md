@@ -975,9 +975,9 @@ retry whose reply fitted the transport [^keystone-44].
 | key-5 | A public key is confirmed before export | pull request | |
 | key-6 | The profile survives restart and restore | pull request | |
 | key-7 | Secrets are erased and never printed | pull request, release device | |
-| ctx-1 | The signed message matches the protocol framing | pull request | |
-| ctx-2 | A signer signs only its own network's spends | pull request | |
-| ctx-3 | One bad request in a batch stops the batch | pull request | |
+| context-1 | The signed message matches the protocol framing | pull request | |
+| context-2 | A signer signs only its own network's spends | pull request | |
+| context-3 | One bad request in a batch stops the batch | pull request | |
 | release-1 | Only the checked path signs | pull request | |
 | release-2 | The two computations share no written state | pull request | |
 | release-3 | One fault releases honest bytes or none | nightly | construction |
@@ -1002,34 +1002,34 @@ retry whose reply fitted the transport [^keystone-44].
 | budget-7 | A batch reserves before any member signs | pull request | |
 | budget-8 | A restored key starts at the on-chain floor | pull request | |
 | budget-9 | The exit reserve keeps every coin spendable | pull request | |
-| tx-1 | The signer computes every digest | pull request | |
-| tx-2 | Repeated and null outpoints are refused | pull request | |
-| tx-3 | Claimed values match the committed delta | pull request | |
-| tx-4 | Each signed input spends its key's coin | pull request | |
-| tx-5 | Change is recomputed, never trusted | pull request | |
-| tx-6 | Only the quoted transaction signs without the user | pull request | |
-| tx-7 | Existing signatures are verified | pull request | |
-| tx-8 | Every input is checked before the first signature | pull request | |
-| tx-9 | Key origins stay in the hardened range | pull request | |
-| tx-10 | The wallet commits only to bodies it can spend | pull request | |
-| tx-11 | Every signing path gives the same transaction | pull request | |
-| addr-1 | No PQ item in Revision 0 or in a UFVK | pull request | |
-| addr-2 | Revision 2 strings follow BIP 350 case and padding | pull request | |
-| addr-3 | Receiver data is 33 bytes; an unknown scheme is kept | pull request | |
-| addr-4 | A PQ address has one PQ receiver and no legacy one | pull request | |
-| addr-5 | A PQ receiver appears only in a `tu` address | pull request | |
-| addr-6 | A UIVK list is bounded and has no repeats | pull request | |
-| addr-7 | A UIVK with a PQ list has no legacy item | pull request | |
-| addr-8 | Index $j$ selects $e_j$; $j \geq N$ is invalid | pull request | |
-| addr-9 | Re-export appends | pull request | |
-| addr-10 | Reimport keeps, extends or rejects | pull request | |
-| addr-11 | A sender pays the receiver as written | pull request | |
-| settle-1 | Settlement needs a linked scanned chain | pull request | |
-| settle-2 | A reorganization repeats the check | pull request | |
-| settle-3 | A restore finds every receiver the wallet issued | pull request | |
-| settle-4 | The pool is saved before a receiver is shown | pull request | |
-| settle-5 | No PQ receiver without a PQ-capable server | pull request | |
-| settle-6 | A misstated mined height settles nothing | pull request | |
+| transaction-1 | The signer computes every digest | pull request | |
+| transaction-2 | Repeated and null outpoints are refused | pull request | |
+| transaction-3 | Claimed values match the committed delta | pull request | |
+| transaction-4 | Each signed input spends its key's coin | pull request | |
+| transaction-5 | Change is recomputed, never trusted | pull request | |
+| transaction-6 | Only the quoted transaction signs without the user | pull request | |
+| transaction-7 | Existing signatures are verified | pull request | |
+| transaction-8 | Every input is checked before the first signature | pull request | |
+| transaction-9 | Key origins stay in the hardened range | pull request | |
+| transaction-10 | The wallet commits only to bodies it can spend | pull request | |
+| transaction-11 | Every signing path gives the same transaction | pull request | |
+| address-1 | No PQ item in Revision 0 or in a UFVK | pull request | |
+| address-2 | Revision 2 strings follow BIP 350 case and padding | pull request | |
+| address-3 | Receiver data is 33 bytes; an unknown scheme is kept | pull request | |
+| address-4 | A PQ address has one PQ receiver and no legacy one | pull request | |
+| address-5 | A PQ receiver appears only in a `tu` address | pull request | |
+| address-6 | A UIVK list is bounded and has no repeats | pull request | |
+| address-7 | A UIVK with a PQ list has no legacy item | pull request | |
+| address-8 | Index $j$ selects $e_j$; $j \geq N$ is invalid | pull request | |
+| address-9 | Re-export appends | pull request | |
+| address-10 | Reimport keeps, extends or rejects | pull request | |
+| address-11 | A sender pays the receiver as written | pull request | |
+| settlement-1 | Settlement needs a linked scanned chain | pull request | |
+| settlement-2 | A reorganization repeats the check | pull request | |
+| settlement-3 | A restore finds every receiver the wallet issued | pull request | |
+| settlement-4 | The pool is saved before a receiver is shown | pull request | |
+| settlement-5 | No PQ receiver without a PQ-capable server | pull request | |
+| settlement-6 | A misstated mined height settles nothing | pull request | |
 | device-1 | A device signs Zcash messages as the reference does | pull request, release device | construction |
 | device-2 | The host verifies before it returns a byte | pull request | |
 | device-3 | A device sends no part before every check | release device | |
@@ -1040,7 +1040,8 @@ retry whose reply fitted the transport [^keystone-44].
 
 ## Format
 
-Each property has an identifier of the form *area*-*N*. Its fields are:
+Each property has an identifier made of a plain word that names its area
+and a number, such as `release-4`. Its fields are:
 
 * **Requirement**: the rule or rules of this ZIP, or of the ZIPs it cites,
   that the property tests.
@@ -1059,7 +1060,7 @@ A test counts as evidence only after it runs its negative control and
 shows that the control fails.
 
 Some properties test SHOULD rules: release-13, budget-9, and the extension
-case of addr-10. An implementation records a failure of a SHOULD rule as a
+case of address-10. An implementation records a failure of a SHOULD rule as a
 deviation that it justifies, not as non-conformance.
 
 The pass conditions of release-10, release-11 and device-6 accept a
@@ -1067,9 +1068,9 @@ recorded exclusion in place of a result. Under release-10 and release-11,
 the exclusion keeps the fixture that reproduces the case. Under device-6,
 an independent reviewer accepts the exclusion.
 
-settle-6 tests a rule that this ZIP does not yet state, and every current
+settlement-6 tests a rule that this ZIP does not yet state, and every current
 implementation fails it. Until the open question on header proof of work
-is answered, settle-6 is informative, and its failure does not count
+is answered, settlement-6 is informative, and its failure does not count
 against conformance.
 
 An implementation that lacks a function, such as a wallet without device
@@ -1195,7 +1196,7 @@ properties it omits.
 
 ## Signing contexts properties
 
-### ctx-1: The signed message matches the protocol framing
+### context-1: The signed message matches the protocol framing
 
 * **Requirement:** "Signing contexts".
 * **Property:** For each network, the signer signs $M$ equal to the
@@ -1210,7 +1211,7 @@ properties it omits.
   Regtest `test`, gives signatures that the independent verifier rejects.
 * **Tier:** pull request.
 
-### ctx-2: A signer signs only its own network's spends
+### context-2: A signer signs only its own network's spends
 
 * **Requirement:** "Signing contexts".
 * **Property:** A signer refuses a request for another network, a context
@@ -1226,7 +1227,7 @@ properties it omits.
   signer [^wl-463].
 * **Tier:** pull request.
 
-### ctx-3: One bad request in a batch stops the batch
+### context-3: One bad request in a batch stops the batch
 
 * **Requirement:** "Signing contexts" (several requests).
 * **Property:** A batch that contains one invalid request yields no
@@ -1645,7 +1646,7 @@ properties it omits.
 
 ## Transaction construction and PCZT signing properties
 
-### tx-1: The signer computes every digest
+### transaction-1: The signer computes every digest
 
 * **Requirement:** "Signer checks", item 1.
 * **Property:** The digest that the signer signs equals the digest that an
@@ -1659,7 +1660,7 @@ properties it omits.
   transaction that its review did not show.
 * **Tier:** pull request.
 
-### tx-2: Repeated and null outpoints are refused
+### transaction-2: Repeated and null outpoints are refused
 
 * **Requirement:** "Signer checks", item 2.
 * **Property:** The builder, the PCZT parser and the signer refuse a
@@ -1673,7 +1674,7 @@ properties it omits.
   signatures for one coin [^common-828].
 * **Tier:** pull request.
 
-### tx-3: Claimed values match the committed delta
+### transaction-3: Claimed values match the committed delta
 
 * **Requirement:** "Signer checks", item 3.
 * **Property:** The signer refuses a transaction whose claimed coin values
@@ -1690,7 +1691,7 @@ properties it omits.
   fee that the transaction pays.
 * **Tier:** pull request.
 
-### tx-4: Each signed input spends its key's coin
+### transaction-4: Each signed input spends its key's coin
 
 * **Requirement:** "Signer checks", item 4.
 * **Property:** The signer signs an input only if the coin commits to the
@@ -1702,7 +1703,7 @@ properties it omits.
   unit of the labelled key on an input that the signature cannot spend.
 * **Tier:** pull request.
 
-### tx-5: Change is recomputed, never trusted
+### transaction-5: Change is recomputed, never trusted
 
 * **Requirement:** "Signer checks", item 5.
 * **Property:** An output counts as change only if its commitment equals
@@ -1724,7 +1725,7 @@ properties it omits.
   [^wl-465], 2,735,000 zatoshis.
 * **Tier:** pull request.
 
-### tx-6: Only the quoted transaction signs without the user
+### transaction-6: Only the quoted transaction signs without the user
 
 * **Requirement:** "Approval in the wallet".
 * **Property:** A wallet signs a request without asking its user only if
@@ -1744,7 +1745,7 @@ properties it omits.
   shielding, whose shielded outputs the review leaves out [^wl-465].
 * **Tier:** pull request.
 
-### tx-7: Existing signatures are verified
+### transaction-7: Existing signatures are verified
 
 * **Requirement:** "Signer checks", item 6; "Signer checks" (input
   scripts).
@@ -1762,7 +1763,7 @@ properties it omits.
   the bad input [^common-828].
 * **Tier:** pull request.
 
-### tx-8: Every input is checked before the first signature
+### transaction-8: Every input is checked before the first signature
 
 * **Requirement:** "Signer checks" (complete the checks first).
 * **Property:** On any refusal, the signer has made zero signer calls,
@@ -1774,7 +1775,7 @@ properties it omits.
   input 0 before it refuses input 1 [^common-828].
 * **Tier:** pull request.
 
-### tx-9: Key origins stay in the hardened range
+### transaction-9: Key origins stay in the hardened range
 
 * **Requirement:** "Signer checks" (key origin range).
 * **Property:** The parsers refuse an account or index of $2^{31}$ or more
@@ -1786,7 +1787,7 @@ properties it omits.
   [^common-828].
 * **Tier:** pull request.
 
-### tx-10: The wallet commits only to bodies it can spend
+### transaction-10: The wallet commits only to bodies it can spend
 
 * **Requirement:** "Bodies".
 * **Property:** Every commitment of a derived key is the commitment of its
@@ -1808,7 +1809,7 @@ properties it omits.
   creates an output that no one can spend.
 * **Tier:** pull request.
 
-### tx-11: Every signing path gives the same transaction
+### transaction-11: Every signing path gives the same transaction
 
 * **Requirement:** "Combining"; "Rules for wallets and devices" (one
   signature per key and message).
@@ -1835,7 +1836,7 @@ written `typecode | length | data` in hexadecimal. Each case is encoded as
 a Mainnet string. Each case also passes only if it gives the same verdict
 on Testnet and Regtest.
 
-### addr-1: No PQ item in Revision 0 or in a UFVK
+### address-1: No PQ item in Revision 0 or in a UFVK
 
 * **Requirement:** "Unified Address receiver" (revisions).
 * **Property:** Producers emit no typecode `0x04` in a Revision 0 Unified
@@ -1851,7 +1852,7 @@ on Testnet and Regtest.
   and `0x04`, as the reference decoder did [^zips-42].
 * **Tier:** pull request.
 
-### addr-2: Revision 2 strings follow BIP 350 case and padding
+### address-2: Revision 2 strings follow BIP 350 case and padding
 
 * **Requirement:** "Unified Address receiver" (case and padding).
 * **Property:** Consumers decode an all-uppercase string as its lowercase
@@ -1870,7 +1871,7 @@ on Testnet and Regtest.
   the extra-group string.
 * **Tier:** pull request.
 
-### addr-3: Receiver data is 33 bytes; an unknown scheme is kept
+### address-3: Receiver data is 33 bytes; an unknown scheme is kept
 
 * **Requirement:** "Unified Address receiver" (data).
 * **Property:** Consumers reject a `0x04` receiver whose data is not 33
@@ -1883,7 +1884,7 @@ on Testnet and Regtest.
   byte misreads every receiver.
 * **Tier:** pull request.
 
-### addr-4: A PQ address has one PQ receiver and no legacy one
+### address-4: A PQ address has one PQ receiver and no legacy one
 
 * **Requirement:** "Unified Address receiver" (allowed receivers).
 * **Property:** A Unified Address with typecode `0x04` has exactly one such
@@ -1899,7 +1900,7 @@ on Testnet and Regtest.
   third.
 * **Tier:** pull request.
 
-### addr-5: A PQ receiver appears only in a `tu` address
+### address-5: A PQ receiver appears only in a `tu` address
 
 * **Requirement:** "Unified Address receiver" (prefix).
 * **Property:** A Revision 2 address with a `0x04` receiver uses the `tu`
@@ -1912,7 +1913,7 @@ on Testnet and Regtest.
   receiver alone writes a `zu` address.
 * **Tier:** pull request.
 
-### addr-6: A UIVK list is bounded and has no repeats
+### address-6: A UIVK list is bounded and has no repeats
 
 * **Requirement:** "UIVK item" (framing; size and repeats).
 * **Property:** Consumers accept lists of 1 to 65,536 distinct entries, and
@@ -1928,7 +1929,7 @@ on Testnet and Regtest.
   entries.
 * **Tier:** pull request.
 
-### addr-7: A UIVK with a PQ list has no legacy item
+### address-7: A UIVK with a PQ list has no legacy item
 
 * **Requirement:** "UIVK item" (companion items).
 * **Property:** A UIVK with a `0x04` item has no P2PKH, P2SH or Sapling
@@ -1941,7 +1942,7 @@ on Testnet and Regtest.
   before valargroup/zips#42 did, rejects the UIVK with item `0x05`.
 * **Tier:** pull request.
 
-### addr-8: Index $j$ selects $e_j$; $j \geq N$ is invalid
+### address-8: Index $j$ selects $e_j$; $j \geq N$ is invalid
 
 * **Requirement:** "UIVK item" (index mapping; list exhaustion).
 * **Property:** Derivation at index $j < N$ gives the receiver
@@ -1955,7 +1956,7 @@ on Testnet and Regtest.
   shifts $C$ to index 1.
 * **Tier:** pull request.
 
-### addr-9: Re-export appends
+### address-9: Re-export appends
 
 * **Requirement:** "UIVK item" (re-export).
 * **Property:** Each updated export of an account keeps every earlier entry
@@ -1966,7 +1967,7 @@ on Testnet and Regtest.
   entries to new indices.
 * **Tier:** pull request.
 
-### addr-10: Reimport keeps, extends or rejects
+### address-10: Reimport keeps, extends or rejects
 
 * **Requirement:** "UIVK item" (reimport).
 * **Property:** A reimport changes nothing, extends the list, or is
@@ -1984,7 +1985,7 @@ on Testnet and Regtest.
   one stops watching $C$ after reimporting $[A, B]$.
 * **Tier:** pull request.
 
-### addr-11: A sender pays the receiver as written
+### address-11: A sender pays the receiver as written
 
 * **Requirement:** "Unified Address receiver" (payment).
 * **Property:** A sender pays a `0x04` receiver with the output
@@ -2002,7 +2003,7 @@ on Testnet and Regtest.
 
 ## Receiving and settlement properties
 
-### settle-1: Settlement needs a linked scanned chain
+### settlement-1: Settlement needs a linked scanned chain
 
 * **Requirement:** "Settlement".
 * **Property:** A payment settles only when the wallet holds the payment's
@@ -2019,7 +2020,7 @@ on Testnet and Regtest.
   this lost 10 ZEC on restore [^wl-470].
 * **Tier:** pull request.
 
-### settle-2: A reorganization repeats the check
+### settlement-2: A reorganization repeats the check
 
 * **Requirement:** "Settlement".
 * **Property:** A reorganization that replaces blocks of a settled chain
@@ -2032,7 +2033,7 @@ on Testnet and Regtest.
   reorganization keeps a window that the surviving chain does not support.
 * **Tier:** pull request.
 
-### settle-3: A restore finds every receiver the wallet issued
+### settlement-3: A restore finds every receiver the wallet issued
 
 * **Requirement:** "Window".
 * **Property:** No issued index reaches the end of the window, and a
@@ -2048,7 +2049,7 @@ on Testnet and Regtest.
   leaves the chain.
 * **Tier:** pull request.
 
-### settle-4: The pool is saved before a receiver is shown
+### settlement-4: The pool is saved before a receiver is shown
 
 * **Requirement:** "Window" (save before showing).
 * **Property:** Every receiver shown is in the saved state, the saved state
@@ -2063,7 +2064,7 @@ on Testnet and Regtest.
   the pool can issue that index again to another payer after a crash.
 * **Tier:** pull request.
 
-### settle-5: No PQ receiver without a PQ-capable server
+### settlement-5: No PQ receiver without a PQ-capable server
 
 * **Requirement:** "Window" (server support).
 * **Property:** A wallet whose server cannot report payments to PQ
@@ -2076,7 +2077,7 @@ on Testnet and Regtest.
   payments to it, so they never settle and the window never moves.
 * **Tier:** pull request.
 
-### settle-6: A misstated mined height settles nothing
+### settlement-6: A misstated mined height settles nothing
 
 * **Requirement:** The open question on header proof of work. The rule of
   "Settlement" does not yet require this property.
@@ -2355,7 +2356,7 @@ Each run of a property records:
   but only the copies that share a budget owner are counted.
 * **Restore from the seed.** The on-chain floor of budget-8 misses
   signatures that never reached the chain.
-* **Misstated heights.** Current wallets fail settle-6, because they check
+* **Misstated heights.** Current wallets fail settlement-6, because they check
   no header chain with proof of work.
 * **Coverage.** A property test covers the cases its generators produce. A
   pass shows that no generated case failed, not that no failing case
@@ -2387,10 +2388,10 @@ Each run of a property records:
   [^wl-469]. A count shared by every copy of the seed, disjoint
   allocations, or a margin for signatures that never reached the chain
   could close the gap. Which of them this ZIP requires is open.
-* **Header proof of work.** Closing settle-6 needs the full block at the
+* **Header proof of work.** Closing settlement-6 needs the full block at the
   stated height, or an inclusion proof, checked against a header chain with
   proof of work [^wl-470]. Whether wallets must do this is open. Until it is
-  answered, settle-6 is informative.
+  answered, settlement-6 is informative.
 * **Shielded outputs in a device review.** The review of the checked signer
   lists transparent outputs only [^common-828]. A reference device refuses
   a payment that moves Ironwood value for that reason [^keystone-43].
@@ -2400,7 +2401,7 @@ Each run of a property records:
   $\mathsf{ContextString}$ and $\mathsf{ZipNumber}$ are all provisional.
   The window $W = 10$ and the settlement depth of 1,000 blocks follow the
   reference wallet and await confirmation. A change to $W$ or to the depth
-  changes settle-1, settle-3 and tx-6.
+  changes settlement-1, settlement-3 and transaction-6.
 * **Hardware latency target.** The timing model predicts 21.2 s for regular
   key setup and 24.8 s for signing at the 90th percentile on a Ledger Nano
   S Plus [^zips-35]. That device measured 11.10 s and 13.08 s with an
