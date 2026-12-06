@@ -581,8 +581,10 @@ verifies. Honest signatures at the same position carry the correct value,
 so the one-time key has then signed two values (see "Fixed digit sum"). A
 counter search that skips the smallest qualifying counter has the same
 effect, and its signature also verifies. Verification after signing
-catches a wrong value only on the signature's own authentication paths and
-in the bytes it outputs, so verification alone does not prevent this.
+catches a wrong value only where it breaks the signature's link to
+$\mathsf{PK.root}$, such as a wrong top-tree node on the signature's path or
+a byte changed after the signer computed it, so verification alone does not
+prevent this.
 
 Two computations that share none of these intermediate values disagree
 whenever a single fault changes the bytes that one of them produces, so
