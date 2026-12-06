@@ -680,8 +680,11 @@ would require a twenty-first check and is invalid.
 A wallet MUST NOT commit to a body that it cannot spend under
 [Spending a PQ output]. In particular a body containing a legacy
 signature-checking opcode, a public key of the wrong length, or a path
-that checks one signature twice cannot be spent, and no rule detects this
-when the output is created.
+that needs more than $\mathsf{MaxInputChecks}$ checks with a non-empty
+signature cannot be spent, and no rule detects this when the output is
+created. A path that checks one signature twice can be spent: the
+[Check budget] charges each check $\mathsf{SignatureBytes}$ bytes of
+input script, and those bytes need not be signatures.
 
 ## Unified Address receiver
 
@@ -1015,8 +1018,9 @@ Three rules remove this:
   party from replacing an empty signature with other bytes that evaluate
   to false.
 * The check budget charges each check the size of a signature against the
-  input script. An honest check is paid for by its own signature. A copied
-  signature is a check with no bytes behind it.
+  input script. An honest check is paid for by its own signature. A check
+  of a copied signature must be paid for by other bytes of the input
+  script, so it costs as much input as a signature would.
 * Legacy consensus limits each `OP_CHECKMULTISIG` to twenty candidate
   keys. PQ bodies have no such opcode. The limit of twenty applies across
   the entire PQ input and counts only checks with non-empty signatures.
