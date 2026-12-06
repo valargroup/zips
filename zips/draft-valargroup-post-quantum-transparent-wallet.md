@@ -57,15 +57,17 @@ body. It adds the following terms.
 * **Settled**: said of a payment whose block lies at least the settlement
   depth below the tip of the wallet's own linked chain of scanned blocks.
 * **Construction**: the one-time signature variant at each layer of the
-  hypertree. This draft is written against the fixed digit sum of the
-  signature ZIP. The alternatives under review use a checksum at the top
-  layer only, or a checksum at every layer.
+  hypertree. This ZIP follows the fixed digit sum of the signature ZIP. It
+  also states how its properties change under two alternatives: a checksum
+  at the top layer only, and a checksum at every layer.
 * **Conformance property**: a statement about a wallet, signer or device
   that a test can check, with a method, a pass condition, a negative
   control and a tier.
 * **Negative control**: a deliberately broken implementation, or a recorded
   attack, on which the test of a property fails. A negative control shows
   that the test detects the violation it targets.
+* **Recorded exclusion**: a case or threat that an implementation
+  publishes as outside the protection that it claims.
 * **Tier**: the point at which a property's test runs: on every pull
   request, nightly, or on the release device with the release image.
 
@@ -152,9 +154,10 @@ negative control that shows the test detects a violation.
   signature in which a one-time key signs a second value.
 * No key makes more signatures than its signing budget, across restarts,
   retries, restores and the copies that a wallet controls.
-* A host cannot obtain a signature for a transaction whose effects the
-  signer did not show to its user, or whose identifier differs from the
-  transaction that the wallet quoted.
+* A host cannot obtain a signature for a transaction that the user did not
+  approve, either through a review of its effects or through the wallet's
+  quote. How a device review covers shielded outputs is open (see "Open
+  questions").
 * Wallets derive the same keys from the same seed, and the same addresses
   from the same viewing key.
 * Every rule of this ZIP has at least one conformance property with a
@@ -177,9 +180,21 @@ negative control that shows the test detects a violation.
 
 # Specification
 
+A rule that restates the signature ZIP, the PQ transparent protocol ZIP, or
+a pull request open against one of them, cites that source. Every other
+rule is a proposal of this ZIP. Its rationale gives the reason, and cites
+the implementation or reproduction that the rule rests on.
+
 ## Key derivation and generation
 
 ### Derivation
+
+The derivation in this section is provisional. Its path, tag and byte split
+follow the reference implementation [^wl-463] and the closed draft
+valargroup/zips#27 [^zips-27]. $\mathsf{ContextString}$ and
+$\mathsf{ZipNumber}$ are not yet fixed. Any part of the derivation can
+change before this ZIP leaves Draft, and each change gives every key a
+different value (see "Open questions").
 
 A wallet that derives PQ keys from a seed MUST derive the key-generation
 inputs of each key as follows. The seed is a wallet seed of 32 to 252
@@ -201,7 +216,7 @@ bytes, as ZIP 32 specifies [^zip-0032-seeds].
 
 | Field | Value |
 |-------|-------|
-| $\mathsf{ContextString}$ | Not yet assigned (see "Open questions") |
+| $\mathsf{ContextString}$ | Not yet fixed; valargroup/zips#27 proposed `Zcash PQ transparent keys` [^zips-27] |
 | $\mathsf{ZipNumber}$ | The number of this ZIP, not yet assigned |
 | $\mathit{coin\_type}$ | The SLIP 44 coin type [^slip-0044]: 133 on Mainnet, 1 on Testnet and Regtest |
 | $\mathit{account}$ | The ZIP 32 account, below $2^{31}$ |
@@ -215,8 +230,9 @@ The wallet then generates the key from $K_1$, $K_2$, $S$ and the mode equal
 to the profile, as the signature ZIP specifies [^draft-bonsai].
 
 A wallet MUST refuse a seed shorter than 32 or longer than 252 bytes, an
-account or index of $2^{31}$ or more, and a version it does not implement.
-The window (see "Receiving and settlement") does not enter the derivation.
+account or index of $2^{31}$ or more, and a tag byte that the table above
+does not list or that the wallet does not implement. The window (see
+"Receiving and settlement") does not enter the derivation.
 
 <details>
 <summary>
@@ -235,12 +251,15 @@ window stays out of the derivation, so that a change of the window never
 changes a key.
 
 The reference implementation follows this structure with placeholder
-constants [^wl-463].
+constants [^wl-463]. valargroup/zips#27 proposed the same path, tag and
+byte split [^zips-27], and was closed unmerged. The signature ZIP
+leaves derivation from a seed to a separate proposal [^draft-bonsai], and
+this ZIP takes that role.
 </details>
 
 ### Provisional constants
 
-Until $\mathsf{ContextString}$ and $\mathsf{ZipNumber}$ are assigned, an
+Until $\mathsf{ContextString}$ and $\mathsf{ZipNumber}$ are fixed, an
 implementation MAY use placeholder values for testing. An implementation
 that uses placeholder values MUST refuse to derive a Mainnet key, to create
 a Mainnet signer, and to accept a Mainnet public key from any signer, a
@@ -280,11 +299,11 @@ To move a key to another signer, such as from a phone to a device, a wallet
 transfers $K_1$, $K_2$, $S$ and the mode. The receiving signer generates
 the key itself, and the rules of this section apply to it.
 
-valargroup/zips#38 [^zips-38] proposes that key generation take one 40-byte
-secret $K$ and the mode, and derive $S$ itself. Under that proposal, the
-derivation above returns $K$, a wallet transfers $K$ and the mode, and a
-signer SHOULD erase its copy of $K$ once it has derived the seeds (see
-"Open questions").
+valargroup/zips#38 proposes that key generation take one 40-byte secret $K$
+and the mode, and derive $S$ itself [^zips-38]. Under that proposal, a
+wallet transfers $K$ and the mode, and a signer SHOULD erase its copy of
+$K$ once it has derived the seeds. The derivation above would then need to
+define how it produces $K$, which is open (see "Open questions").
 
 ### Secret material
 
@@ -327,10 +346,11 @@ the coin being spent. For format 0 and scheme 1 [^pq-protocol]:
 | Regtest | `16 5a434153482f50512f4f55542f72656774657374 00 01` | 55 bytes |
 
 * A signer MUST build $\mathsf{ctx}$ itself, from its own network and from
-  the format and scheme of the coin being spent. It MUST NOT take
-  $\mathsf{ctx}$, or any part of $M$ other than the 32-byte digest, from a
-  host or a caller.
-* A signer MUST refuse a request for a network other than its own.
+  the format and scheme of the coin being spent. It MUST NOT sign under a
+  $\mathsf{ctx}$ that a host or a caller supplies, and MUST NOT take any
+  part of $M$ other than the 32-byte digest from one.
+* A signer MUST refuse a request for a network other than its own, and a
+  request that carries a context other than the one the signer builds.
 * A production build of a signer MUST NOT expose an interface that signs a
   message other than one of this form.
 * A signer that receives several requests together MUST check every request
@@ -349,6 +369,8 @@ that accepted a context from its caller would sign a Mainnet spend context
 on a Regtest signer, or bytes that are no transaction at all [^wl-463]. A
 host could then obtain a Mainnet signature from a test key. A signer that
 builds the context from its own network signs only spends on that network.
+The reference signer lets a request carry a context, and refuses the whole
+batch if one context differs from its own [^wl-463].
 </details>
 
 ## Checked release
@@ -356,8 +378,8 @@ builds the context from its own network signs only spends on that network.
 ### Release rule
 
 This section restates the release rule that valargroup/zips#35 proposes for
-the signature ZIP [^zips-35]. If the two texts differ, the signature ZIP
-governs.
+the signature ZIP [^zips-35]. The signature ZIP does not yet contain the
+rule. Once it does, its text governs where the two texts differ.
 
 A signer MUST NOT release any byte of a signature until all of the
 following checks pass:
@@ -405,8 +427,8 @@ This ZIP adds the following rules to the release rule.
 * **One path.** Every interface through which a wallet or device obtains a
   signature, including foreign-function, RPC, transport and batch
   interfaces, MUST apply the release rule. A production build MUST NOT
-  contain a signing function that skips the release rule, or a hook that
-  injects faults.
+  expose a signing function that skips the release rule, and MUST NOT
+  contain a hook that injects faults.
 * **Order.** A signer MUST hold a committed signing unit before the first
   computation starts (see "Signing budget"). It MUST decide to release only
   after every check has passed, and MUST then release the signature in one
@@ -437,12 +459,26 @@ or mode, on which both computations agree [^zips-35]. In the reference
 crate, the checked path costs 2.03 times the unchecked path for a regular
 key and 2.00 times for a high-volume key [^bonsai-23].
 
+The rules of "Rules for wallets and devices" are proposals of this ZIP.
+Neither the signature ZIP nor valargroup/zips#35 states them.
+
 The smallest-counter rule binds every signer, but no verifier checks it
 [^draft-bonsai]. The two computations run the same code, so they agree on a
 counter that a systematic error chose, such as a parallel search that
 returns the first counter any worker finds. A check from public data before
 release catches that error. It rescans the counters below the published one
 at each layer.
+valargroup/bonsai#23 implements the check as `is_canonical`, at about 3 ms
+per signature in the reference crate [^bonsai-23].
+
+One interface without the release rule gives unchecked signatures to every
+caller that reaches it. The reference signer keeps its raw signing function
+out of production builds [^wl-463]. A signing unit committed before the
+computation keeps a crash from leaving a signature uncounted (see "Signing
+budget"). The unchecked path of the reference crate stops the program on an
+exhausted search instead of returning an error [^bonsai-23]. A rejected
+candidate can hold chain values below the ones an honest signature reveals,
+which a forger needs [^bonsai-25]. Erasing the candidates removes them.
 
 Under a construction with a checksum at the top layer only, the counter
 check applies at layers 0 and 1. Under a construction with a checksum at
@@ -478,11 +514,11 @@ consumes no signing unit. Computing those bytes again consumes one.
 * The budget owner MUST reserve a signing unit by an atomic increment that
   fails at the budget, and MUST commit the increment to storage that
   survives restarts before the signer starts the computation.
-* The budget owner MUST NOT reserve unit $2^{21} + 1$ of a regular key or
-  unit $2^{28} + 1$ of a high-volume key [^draft-bonsai].
+* The budget owner MUST NOT reserve more than $2^{21}$ signing units for a
+  regular key or $2^{28}$ for a high-volume key [^draft-bonsai].
 * A signer MUST NOT start a computation without a committed signing unit.
-* No operation lowers a count. Revising, partly approving, cancelling or
-  letting expire a payment MUST NOT return a signing unit.
+* The budget owner MUST NOT lower a count. Revising, partly approving,
+  cancelling or letting expire a payment MUST NOT return a signing unit.
 * If the budget owner cannot read or authenticate the count, the signer
   MUST NOT sign.
 * For a batch that signs all of its members or none, the budget owner MUST
@@ -527,14 +563,14 @@ using that allocation or move to a new key [^draft-bonsai].
 A wallet restored from its seed MUST set the count of each key to at least
 the number of spends of that key's coins that it finds on chain, and to at
 least any count that it still holds. This floor does not count signatures
-that never reached the chain, so it does not establish the remaining budget
-by itself (see "Open questions").
+that never reached the chain, so by itself it does not meet the recovery
+rule of "Copies and restores" (see "Open questions").
 
 ### Exit reserve
 
-A wallet SHOULD stop accepting new payments to a key before the key's
-remaining signing units fall to the number of its unspent coins, so that it
-can still spend each of them.
+A wallet SHOULD stop issuing a key's receiver, and stop sending change to
+the key, once the key's remaining signing units are no more than the number
+of its unspent coins.
 
 <details>
 <summary>
@@ -543,14 +579,17 @@ can still spend each of them.
 </summary>
 
 The signature ZIP requires a count that survives restarts only of a signer
-that could exceed the high-volume budget [^draft-bonsai]. This ZIP requires
-it of every wallet. A retry, a revised payment or a second device can push
-any key past its budget without its owner noticing, and a revised payment
-in the reference wallet made two signatures for one coin [^wl-469]. A count
-costs one durable write per signature.
+that could exceed the high-volume budget [^draft-bonsai]. This ZIP proposes
+to require it of every wallet. A retry, a revised payment or a second
+device can push any key past its budget without its owner noticing, and a
+revised payment in the reference wallet made two signatures for one coin
+[^wl-469]. A count costs one durable write per signature.
 
-The count follows a signature computation, not a payment. A crash after a
-reservation leaves the unit consumed, which is the safe direction:
+The other rules of this section that do not cite the signature ZIP are also
+proposals of this ZIP. The count follows a signature computation, not a
+payment. Each event in "Signing units" is a computation that has started,
+so it keeps its unit. A crash after a reservation leaves the unit consumed,
+which is the safe direction:
 
 | Crash point | Effect on the signing unit |
 |-------------|----------------------------|
@@ -561,6 +600,19 @@ reservation leaves the unit consumed, which is the safe direction:
 | After release, before the reply | Consumed; the saved reply can be sent again |
 | After a database restore | The anchor prevents a lower count |
 | After the anchor is lost | The key is retired, or signing stops |
+
+A count in an ordinary database falls when the database is restored from a
+backup, and the restored wallet can then reserve one unit twice. An anchor
+that no restore lowers prevents this. Disjoint allocations are the second
+option that the signature ZIP gives concurrent signers [^draft-bonsai].
+Advancing the owner's count first, and binding each allocation to one
+device and epoch, keep a copied or replayed allocation from signing twice.
+
+Every spend of a key's coin on chain carries one signature of that key, so
+the on-chain floor is a lower bound that any restore can compute. The
+reference wallet uses it [^wl-469]. Each coin of a single-key body needs
+one signature to spend, so the exit reserve keeps one signing unit for
+each unspent coin. The reference wallet has no exit reserve yet [^wl-469].
 
 The reference wallet keeps the count in its database and reserves a unit
 before each signer call [^wl-469]. Two copies of the wallet with separate
@@ -620,9 +672,10 @@ In addition, the signer:
 * MUST refuse a key origin whose account or index is $2^{31}$ or more;
 * MUST refuse an input script that is not push-only or whose last push is
   not the input's body;
-* MUST show its user a review of the payments, the change and the fee
-  before it signs, and MUST sign the transaction that the review describes,
-  unchanged.
+* MUST NOT sign until its user has approved a review of the payments, the
+  change and the fee, directly or through the quote rule of "Approval in
+  the wallet";
+* MUST sign the transaction that the review describes, unchanged.
 
 ### Approval in the wallet
 
@@ -635,10 +688,17 @@ A wallet MUST treat as its own only keys that it watches. An output
 labelled with an index outside the window, or with a profile that the
 wallet does not watch, is then a payment.
 
+### Combining
+
+A Combiner [^zip-0374] that merges PCZTs with PQ inputs MUST apply the
+merge rules of ZIP 374 to the PQ fields. It MUST refuse to merge two PCZTs
+whose effecting data differ, and MUST refuse to merge two different
+signatures for one PQ input and key.
+
 <details>
 <summary>
 
-### Rationale for the signer checks
+### Rationale for the signer checks and combining
 </summary>
 
 A signer that trusted the change label of an output signed a transaction in
@@ -649,22 +709,42 @@ the network rejects [^common-828]. A signer that checked input 1 only after
 it signed input 0 spent a signing unit and device time on a transaction it
 then refused [^common-828].
 
-The checked signer cannot tell an unlabelled output of the host, an output
-labelled with an origin the wallet does not watch, or a shielded output to
-the host from a payment, so it shows them as payments [^wl-465]. A software
-signer has no user who reads the review. The transaction identifier covers
-every output, the shielded outputs included, the fee, the lock time and the
-expiry height, so the quote rule binds all of them in one comparison
-[^wl-465]. Change sent to an index outside the window would be spendable
-but never scanned, so the wallet would not see it [^wl-465].
+The checked signer cannot tell an unlabelled output of the host, or an
+output labelled with an origin the wallet does not watch, from a payment,
+so it shows them as payments [^wl-465]. Its review lists the PQ payments,
+the legacy payments, the change and the fee [^common-828]. The review
+leaves out shielded outputs, which stay in their own sections of the PCZT
+[^common-828]. A host that redirected a shielding to its own Ironwood
+address passed a comparison of reviews [^wl-465]. A software signer has no
+user who reads the review. The transaction identifier covers every output,
+the shielded outputs included, the fee, the lock time and the expiry
+height, so the quote rule binds all of them in one comparison [^wl-465].
+Change sent to an index outside the window would be spendable but never
+scanned, so the wallet would not see it [^wl-465].
+
+The rule that the user approves a review before the signer signs, and the
+rule that the signer signs the reviewed transaction unchanged, are
+proposals of this ZIP. The reference checked signer returns its review
+before any signature, and holds the PCZT section so that the section cannot
+change between the review and the signature [^common-828]. A reference
+device signer refuses a payment that moves Ironwood value, because its
+review lists only transparent outputs [^keystone-43]. How a device review
+covers shielded outputs is open (see "Open questions").
+
+ZIP 374 defines the merge rules of the PCZT sections that it specifies, and
+defines no PQ section [^zip-0374]. The Combining rule applies those rules
+to the PQ section, and is a proposal of this ZIP. A Combiner that kept
+either of two different signatures would let the order of the merge decide
+which signature the transaction carries.
 </details>
 
 ## Addresses and viewing keys
 
 This section restates the rules of the PQ transparent protocol ZIP for the
 Unified Address receiver and the Unified Incoming Viewing Key (UIVK) item
-[^pq-protocol], as valargroup/zips#42 amends them [^zips-42]. If the texts
-differ, the PQ transparent protocol ZIP governs.
+[^pq-protocol], as valargroup/zips#42 amends them [^zips-42]. The PQ
+transparent protocol ZIP does not yet contain those amendments. Once it
+does, its text governs where the two texts differ.
 
 ### Unified Address receiver
 
@@ -672,8 +752,9 @@ Typecode `0x04` is the PQ receiver of format 0.
 
 * **Revisions.** Producers MUST NOT include typecode `0x04` in a Revision 0
   Unified Address, a Revision 0 UIVK, or a Unified Full Viewing Key (UFVK)
-  of any revision. Consumers MUST reject a Unified Address, UIVK or UFVK
-  that violates this rule, whatever the length of the item's data.
+  of any revision. Consumers that implement the PQ transparent protocol
+  ZIP MUST reject a Unified Address, UIVK or UFVK that violates this rule,
+  whatever the length of the item's data.
 * **Case and padding.** A Revision 2 Unified Address, UIVK or UFVK string
   follows the case and padding rules that BIP 350 [^bip-0350] keeps from
   BIP 173 [^bip-0173]. Consumers MUST decode an all-uppercase string as its
@@ -693,14 +774,16 @@ Typecode `0x04` is the PQ receiver of format 0.
   typecode `0x04` MUST contain exactly one such receiver, and MUST NOT
   contain a P2PKH (`0x00`), P2SH (`0x01`) or Sapling (`0x02`) receiver. It
   MAY also contain one Orchard receiver (`0x03`) and receivers with other
-  typecodes. Consumers MUST reject a Unified Address that violates this
-  rule. A Consumer ignores a receiver whose typecode it does not recognize,
-  as ZIP 316 requires [^zip-0316].
+  typecodes. Consumers that implement the PQ transparent protocol ZIP MUST
+  reject a Unified Address that violates this rule. A Consumer ignores a
+  receiver whose typecode it does not recognize, as ZIP 316 requires
+  [^zip-0316]. Metadata Items are evaluated as ZIP 316 specifies,
+  independently of this rule.
 * **Payment.** A sender that selects this receiver MUST pay it with a PQ
   output of format 0, and MUST copy the receiver's `scheme` and
   `commitment` into the output unchanged. The preference order is Orchard,
-  then this receiver. A sender MUST NOT pay an address that ZIP 316
-  considers expired [^zip-0316].
+  then this receiver. As ZIP 316 requires, a wallet MUST NOT send to an
+  address that it knows to have expired [^zip-0316].
 
 ### UIVK item
 
@@ -722,16 +805,18 @@ receiver.
 * **Companion items.** A UIVK that contains this item MUST NOT contain a
   P2PKH (`0x00`), P2SH (`0x01`) or Sapling (`0x02`) item. It MAY also
   contain one Orchard incoming viewing key item (`0x03`), items with other
-  typecodes, and Metadata Items. Consumers MUST reject a UIVK that violates
-  this rule. A Consumer ignores an item whose typecode it does not
-  recognize, as ZIP 316 requires.
+  typecodes, and Metadata Items. Consumers that implement the PQ
+  transparent protocol ZIP MUST reject a UIVK that violates this rule. A
+  Consumer ignores an item whose typecode it does not recognize, as ZIP 316
+  requires.
 * **Index mapping.** The index $j$ is valid for this item if and only if
   $0 \leq j < N$. Derivation of a Unified Address at index $j$ then selects
   $e_j$ as the PQ receiver, the item `04 | 21 | e_j`, whether or not the
   Consumer knows its scheme.
 * **List exhaustion.** An index $j \geq N$ is invalid for this item.
   Consumers MUST NOT derive a PQ receiver, or a Unified Address containing
-  one, at such an index.
+  one, at such an index until the holder of the keys exports a UIVK whose
+  list covers it.
 * **Re-export.** When the holder of the keys exports an updated UIVK for
   the same account, it MUST keep every earlier entry at its index and
   append new entries at the end.
@@ -769,8 +854,9 @@ because that list is a prefix of the list it holds.
 ### Window
 
 A wallet that issues PQ receivers for derived keys MUST manage them with
-one window $W$ per account, for both issuing and restoring. This draft
-fixes $W$ at 10 for every account and every restore (see "Open questions").
+one window $W$ per account, for both issuing and restoring. This ZIP
+proposes $W = 10$ for every account and every restore, the value of the
+reference wallet [^wl-470] (see "Open questions").
 
 * The window ends at $(h + 1) + W$, where $h$ is the highest index with a
   settled payment, or at $W$ if no payment has settled.
@@ -790,11 +876,14 @@ fixes $W$ at 10 for every account and every restore (see "Open questions").
 ### Settlement
 
 A wallet MUST treat a payment as settled only when it holds, from its own
-scan, the block that contains the payment, the next 1,000 blocks, each
-naming the block below it as its parent, and the block at the tip that its
-server reports. A missing block, or a missing block hash, MUST prevent
-settlement. A reorganization that replaces any of these blocks MUST cause
-the wallet to check again.
+scan, the block at the height at which its server reports the payment, the
+next 1,000 blocks, each naming the block below it as its parent, and the
+block at the tip that its server reports. A missing block, or a missing
+block hash, MUST prevent settlement. A reorganization that replaces any of
+these blocks MUST cause the wallet to check again. This rule does not
+establish that the payment is in the block at the reported height (see
+"Open questions"). This ZIP proposes the depth of 1,000 blocks (see "Open
+questions").
 
 <details>
 <summary>
@@ -822,6 +911,12 @@ The settlement depth of 1,000 blocks is the largest reorganization that the
 reference node accepts [^wl-470]. Every wallet uses the same window,
 because a restore with a smaller window than the wallet that issued the
 receivers misses payments.
+
+The rules of "Window" follow the key policy of the reference wallet
+[^wl-470]. The rule on the server is a proposal of this ZIP. A wallet
+whose server cannot report payments to PQ receivers does not see the
+payments to the receivers it issues. Its window then never moves, and it
+hands out paid receivers again as unpaid.
 </details>
 
 ## Hardware devices and transport
@@ -848,14 +943,32 @@ receivers misses payments.
 valargroup/zips#35 leaves the latency target for devices open [^zips-35]
 (see "Open questions").
 
+<details>
+<summary>
+
+### Rationale for devices and transport
+</summary>
+
+The host rule, the reply-space rule and the import rule are proposals of
+this ZIP. The other rules apply the rules of earlier sections to devices.
+
+A research firmware signed only a fixed 36-byte message, so it could not
+sign any Zcash spend [^bonsai-28]. A host that returns parts of a signature
+before it verifies the whole signature passes on a signature that fails;
+the reference host holds and verifies the whole signature first
+[^bonsai-28]. A device that reserved reply space for a full signature for
+every PQ input refused a finalized request at its own size, and refused a
+retry whose reply fitted the transport [^keystone-44].
+</details>
+
 
 # Conformance properties
 
 ## Summary
 
-| ID | Title | Tier | Construction |
+| ID | Title | Tier | Changes under |
 |----|----------|------|--------------|
-| key-1 | Derivation matches independent vectors | pull request | changes |
+| key-1 | Derivation matches independent vectors | pull request | construction, zips#38 |
 | key-2 | Every origin field separates keys; the window does not | pull request | |
 | key-3 | Derivation inputs are bounded | pull request | |
 | key-4 | Placeholder constants refuse Mainnet | pull request | |
@@ -867,10 +980,10 @@ valargroup/zips#35 leaves the latency target for devices open [^zips-35]
 | ctx-3 | One bad request in a batch stops the batch | pull request | |
 | release-1 | Only the checked path signs | pull request | |
 | release-2 | The two computations share no written state | pull request | |
-| release-3 | One fault releases honest bytes or none | nightly | changes |
+| release-3 | One fault releases honest bytes or none | nightly | construction |
 | release-4 | The comparison covers every byte | pull request | |
 | release-5 | Verification reads only public inputs | nightly | |
-| release-6 | Every counter is the smallest | pull request | changes |
+| release-6 | Every counter is the smallest | pull request | construction |
 | release-7 | Signers of one key agree | pull request, release device | |
 | release-8 | Changed key material stops signing | nightly | |
 | release-9 | Cached values are authenticated before use | nightly, release device | |
@@ -878,8 +991,8 @@ valargroup/zips#35 leaves the latency target for devices open [^zips-35]
 | release-11 | A fault in a check releases nothing | release device | |
 | release-12 | Bytes leave only after every check | release device | |
 | release-13 | A failure erases its candidates | release device | |
-| release-14 | Recorded exposures are withheld | nightly | changes |
-| release-15 | An exhausted search releases nothing | pull request | changes |
+| release-14 | Recorded exposures are withheld | nightly | construction |
+| release-15 | An exhausted search releases nothing | pull request | construction |
 | budget-1 | A signing unit is reserved before work | pull request | |
 | budget-2 | Payment changes keep every reservation | pull request | |
 | budget-3 | Crashes consume units; retries resend saved bytes | nightly | |
@@ -917,11 +1030,11 @@ valargroup/zips#35 leaves the latency target for devices open [^zips-35]
 | settle-4 | The pool is saved before a receiver is shown | pull request | |
 | settle-5 | No PQ receiver without a PQ-capable server | pull request | |
 | settle-6 | A misstated mined height settles nothing | pull request | |
-| device-1 | A device signs Zcash messages as the reference does | pull request, release device | changes |
+| device-1 | A device signs Zcash messages as the reference does | pull request, release device | construction |
 | device-2 | The host verifies before it returns a byte | pull request | |
 | device-3 | A device sends no part before every check | release device | |
-| device-4 | A transferred key gives the same public key | pull request, release device | |
-| device-5 | Reply space counts only unsigned inputs | pull request | changes |
+| device-4 | A transferred key gives the same public key | pull request, release device | zips#38 |
+| device-5 | Reply space counts only unsigned inputs | pull request | construction |
 | device-6 | The physical boundary is tested or recorded | release device | |
 | device-7 | The release binds every tested artifact | release device | |
 
@@ -937,18 +1050,33 @@ Each property has an identifier of the form *area*-*N*. Its fields are:
 * **Negative control**: a broken implementation, or a recorded attack, that
   the test MUST fail.
 * **Tier**: pull request, nightly, or release device.
-* **Construction**: present only when the property changes under a checksum
-  construction.
+* **Construction**: how the property changes under another checksum
+  construction, or under the key-generation proposal of valargroup/zips#38.
+  The field is present only when the property changes. The column "Changes
+  under" of the summary names the cause.
 
 A test MUST run its negative control and show that the control fails before
-the test counts as evidence. A property that tests a SHOULD rule, such as
-release-13 and budget-9, records a failure as a deviation that the
-implementation justifies, not as non-conformance. An implementation MAY
-omit the properties of a function it does not implement, such as the device
-properties for a wallet without device support, and MUST state which
-properties it omits.
+the test counts as evidence.
 
-## Key derivation and generation
+Some properties test SHOULD rules: release-13, budget-9, and the extension
+case of addr-10. An implementation records a failure of a SHOULD rule as a
+deviation that it justifies, not as non-conformance.
+
+The pass conditions of release-10, release-11 and device-6 accept a
+recorded exclusion in place of a result. Under release-10 and release-11,
+the exclusion keeps the fixture that reproduces the case. Under device-6,
+an independent reviewer accepts the exclusion.
+
+settle-6 tests a rule that this ZIP does not yet state, and every current
+implementation fails it. Until the open question on header proof of work
+is answered, settle-6 is informative, and its failure does not count
+against conformance.
+
+An implementation MAY omit the properties of a function it does not
+implement, such as the device properties for a wallet without device
+support, and MUST state which properties it omits.
+
+## Key derivation and generation properties
 
 ### key-1: Derivation matches independent vectors
 
@@ -992,7 +1120,9 @@ properties it omits.
 * **Requirement:** "Derivation".
 * **Property:** Derivation accepts seeds of 32 and 252 bytes and an account
   and index of $2^{31} - 1$. It refuses seeds of 31 and 253 bytes, an
-  account or index of $2^{31}$, and a version other than 1.
+  account or index of $2^{31}$, and each tag byte outside the table of
+  "Derivation": a version of 2, a scheme of 2, a profile of 2 and a network
+  of 3.
 * **Method:** Call every public derivation interface with each boundary
   value.
 * **Pass condition:** Each value is accepted or refused as listed. A
@@ -1063,7 +1193,7 @@ properties it omits.
   state; the scan finds the value.
 * **Tier:** pull request for software; release device for device memory.
 
-## Signing contexts
+## Signing contexts properties
 
 ### ctx-1: The signed message matches the protocol framing
 
@@ -1084,8 +1214,8 @@ properties it omits.
 
 * **Requirement:** "Signing contexts".
 * **Property:** A signer refuses a request for another network, a context
-  of another format or scheme, a context supplied by the caller, and a
-  message that is not a 32-byte digest.
+  of another format or scheme, a caller-supplied context that differs from
+  the one the signer builds, and a message that is not a 32-byte digest.
 * **Method:** Send each kind of request, for each pair of networks, through
   every production signing interface. Count computations with the event
   trace.
@@ -1108,7 +1238,7 @@ properties it omits.
   signs it returns the signatures of the requests before the invalid one.
 * **Tier:** pull request.
 
-## Checked release
+## Checked release properties
 
 ### release-1: Only the checked path signs
 
@@ -1281,18 +1411,20 @@ properties it omits.
 * **Pass condition:** Verification, the integrity check or cache
   authentication rejects each case, or the case matches a recorded
   exclusion that keeps its fixture.
-* **Negative control:** A change of a key field together with its integrity
-  record passes all three checks, and appears in the recorded exclusions.
+* **Negative control:** Remove the recorded exclusion for a key field
+  changed together with its integrity record. That case passes all three
+  checks, so the test fails.
 * **Tier:** nightly.
 
 ### release-11: A fault in a check releases nothing
 
 * **Requirement:** "Release rule"; "Rules for wallets and devices" (order).
-* **Property:** Skipping or repeating any one decision of the comparison,
-  verification, counter check, integrity check, unit commit, error branch
-  or release releases zero bytes.
-* **Method:** On the release image with production compiler settings, fault
-  each decision with the skipped-decision and repeated-decision mutations.
+* **Property:** When one check fails, skipping or repeating any one
+  decision of the comparison, verification, counter check, integrity check,
+  unit commit, error branch or release releases zero bytes.
+* **Method:** On the release image with production compiler settings, make
+  one check fail in each run, and fault one decision with the
+  skipped-decision or the repeated-decision mutation.
 * **Pass condition:** Zero bytes on every observable output, or a recorded
   exclusion for the case. The release rule does not cover faults in the
   checks themselves, so this property measures the implementation's
@@ -1367,7 +1499,7 @@ properties it omits.
 * **Construction:** Under a checksum at every layer, only the randomizer
   search of the regular profile remains.
 
-## Signing budget
+## Signing budget properties
 
 ### budget-1: A signing unit is reserved before work
 
@@ -1498,18 +1630,20 @@ properties it omits.
 ### budget-9: The exit reserve keeps every coin spendable
 
 * **Requirement:** "Exit reserve".
-* **Property:** The wallet stops accepting new payments to a key before the
-  key's remaining units fall to the number of its unspent coins.
-* **Method:** With a small test budget, pay a key repeatedly and spend some
-  of its coins.
-* **Pass condition:** The wallet stops issuing the key's receiver and
-  sending change to it in time, and spends every unspent coin of the key
-  within its budget.
-* **Negative control:** A wallet without the reserve receives more coins to
-  a key than the key can still sign for.
+* **Property:** Once a key's remaining units are no more than the number of
+  its unspent coins, the wallet stops issuing the key's receiver and stops
+  sending change to the key.
+* **Method:** With a small test budget, pay each receiver of the key that
+  the wallet issues, and make payments that send change.
+* **Pass condition:** From that point the wallet issues no receiver of the
+  key and sends no change to it. It then spends every unspent coin of the
+  key within the budget.
+* **Negative control:** A wallet without the reserve issues the key's
+  receiver again, and the next payment leaves a coin that the key cannot
+  sign for.
 * **Tier:** pull request.
 
-## Transaction construction and PCZT signing
+## Transaction construction and PCZT signing properties
 
 ### tx-1: The signer computes every digest
 
@@ -1550,8 +1684,10 @@ properties it omits.
 * **Pass condition:** Each changed transaction is refused with zero signer
   calls. For each valid transaction, the review's fee equals the fee that
   an independent implementation computes.
-* **Negative control:** A signer that computes the fee from the claimed
-  values shows a fee other than the one the transaction pays.
+* **Negative control:** A signer without the delta check, which computes
+  the fee from the claimed values, signs the case with a claimed value
+  raised by one zatoshi, and its review shows a fee one zatoshi above the
+  fee that the transaction pays.
 * **Tier:** pull request.
 
 ### tx-4: Each signed input spends its key's coin
@@ -1674,13 +1810,13 @@ properties it omits.
 
 ### tx-11: Every signing path gives the same transaction
 
-* **Requirement:** "Rules for wallets and devices" (one signature per key
-  and message); the Combiner of ZIP 374 [^zip-0374].
+* **Requirement:** "Combining"; "Rules for wallets and devices" (one
+  signature per key and message).
 * **Property:** Signing a transaction directly, through prepared signing
   requests, and through a PCZT with its Signer, Combiner, finalizer and
   Extractor gives byte-identical transactions. The Combiner is commutative,
-  associative and idempotent, and refuses conflicting effects and two
-  different signatures for one input and key.
+  associative and idempotent, and refuses PCZTs whose effecting data
+  differ and two different signatures for one input and key.
 * **Method:** Generate v7 transactions with 1, 2 and 5 single-key inputs
   and with 2-of-3 threshold inputs. Combine signer subsets in random order.
   Change one effecting field in one PCZT.
@@ -1692,7 +1828,7 @@ properties it omits.
   per key and message.
 * **Tier:** pull request.
 
-## Addresses and viewing keys
+## Addresses and viewing keys properties
 
 In this section, $c$ is a 32-byte commitment, and a receiver item is
 written `typecode | length | data` in hexadecimal. Each case is encoded as
@@ -1710,9 +1846,9 @@ and Regtest.
   `0x04` item; a UFVK with a `0x04` item of 0, 32, 33 and 66 bytes, at
   Revision 0 and Revision 2. Ask each producer to encode the same items.
 * **Pass condition:** Every string is rejected, and every producer refuses.
-* **Negative control:** The reference decoder before valargroup/zips#42
-  accepted a Revision 0 address with an Orchard receiver and `0x04`
-  [^zips-42].
+* **Negative control:** A decoder that follows the protocol ZIP before
+  valargroup/zips#42 accepts a Revision 0 address with an Orchard receiver
+  and `0x04`, as the reference decoder did [^zips-42].
 * **Tier:** pull request.
 
 ### addr-2: Revision 2 strings follow BIP 350 case and padding
@@ -1724,7 +1860,9 @@ and Regtest.
 * **Method:** Take valid Revision 2 `tu` address, UIVK and UFVK strings.
   Decode each in all uppercase. Change one character to uppercase. Set a
   padding bit to 1, and add an extra zero 5-bit group, each with a valid
-  checksum. Encode random valid items with each producer.
+  checksum. Add the extra group only to a string with at most 2 padding
+  bits, so that the string then has more than four leftover bits and no
+  extra byte. Encode random valid items with each producer.
 * **Pass condition:** The uppercase strings decode to the same items. The
   mixed-case, set-bit and extra-group strings are rejected. Every produced
   string is lowercase with zero padding bits.
@@ -1862,7 +2000,7 @@ and Regtest.
   the address whose expiry time is 1.
 * **Tier:** pull request.
 
-## Receiving and settlement
+## Receiving and settlement properties
 
 ### settle-1: Settlement needs a linked scanned chain
 
@@ -1940,7 +2078,8 @@ and Regtest.
 
 ### settle-6: A misstated mined height settles nothing
 
-* **Requirement:** "Settlement"; the open question on header proof of work.
+* **Requirement:** The open question on header proof of work. The rule of
+  "Settlement" does not yet require this property.
 * **Property:** A server that states a payment's mined height 1,000 blocks
   below a tip that the wallet has scanned does not settle a payment mined
   near the tip.
@@ -1949,10 +2088,9 @@ and Regtest.
 * **Pass condition:** The payment stays unsettled.
 * **Negative control:** The rule of "Settlement" alone settles it, because
   nothing the wallet scans shows which block holds the payment [^wl-470].
-* **Tier:** pull request. Current implementations fail this property until
-  the open question on header proof of work is answered.
+* **Tier:** pull request. This property is informative (see "Format").
 
-## Hardware devices and transport
+## Hardware devices and transport properties
 
 ### device-1: A device signs Zcash messages as the reference does
 
@@ -2234,29 +2372,41 @@ Each run of a property records:
   release-15, key-1, device-1 and device-5, as their Construction fields
   state.
 * **Key-generation input.** valargroup/zips#38 proposes one 40-byte secret
-  $K$ and a derived public seed [^zips-38]. If adopted, it changes key-1
-  and device-4, and the erasure of $K$ after use may become a MUST instead
-  of a SHOULD.
+  $K$ and a derived public seed [^zips-38]. If it is adopted, "Derivation"
+  must define how it produces $K$ from the seed, key-1 and device-4
+  change, and the erasure of $K$ after use may become a MUST instead of a
+  SHOULD.
 * **Budget numbers.** At $2^{21}$ signatures the average regular key holds
   162.8 bits, but the weakest 0.1% of regular keys hold 158.0 bits
-  [^draft-bonsai]. The regular budget may fall to $2^{20.5}$, or the
-  signature ZIP may state it as an average over keys. Either choice changes
-  the limits of budget-1.
-* **Restored-key floor.** The margin that a restored wallet adds to the
-  on-chain floor of budget-8, if any, is open.
+  [^draft-bonsai]. valargroup/zips#36 keeps $2^{21}$ and states the
+  security level as an average over keys [^zips-36]. The alternative lowers
+  the regular budget to $2^{20.5}$ [^wl-469]. Only the lower budget changes
+  the limits of "Counting" and budget-1.
+* **Restored-key floor.** The on-chain floor of "Restore from the seed"
+  does not meet the recovery rule of the signature ZIP [^draft-bonsai]
+  [^wl-469]. A count shared by every copy of the seed, disjoint
+  allocations, or a margin for signatures that never reached the chain
+  could close the gap. Which of them this ZIP requires is open.
 * **Header proof of work.** Closing settle-6 needs the full block at the
   stated height, or an inclusion proof, checked against a header chain with
-  proof of work [^wl-470]. Whether wallets must do this is open.
-* **Derivation constants.** $\mathsf{ContextString}$ and
-  $\mathsf{ZipNumber}$ await assignment. The window $W = 10$ and the
-  settlement depth of 1,000 blocks await confirmation; a change to either
+  proof of work [^wl-470]. Whether wallets must do this is open. Until it is
+  answered, settle-6 is informative.
+* **Shielded outputs in a device review.** The review of the checked signer
+  lists transparent outputs only [^common-828]. A reference device refuses
+  a payment that moves Ironwood value for that reason [^keystone-43].
+  Whether a device review must show shielded outputs, or a device must
+  refuse every transaction with a shielded output, is open.
+* **Derivation.** The path, the tag, the byte split,
+  $\mathsf{ContextString}$ and $\mathsf{ZipNumber}$ are all provisional.
+  The window $W = 10$ and the settlement depth of 1,000 blocks follow the
+  reference wallet and await confirmation. A change to $W$ or to the depth
   changes settle-1, settle-3 and tx-6.
 * **Hardware latency target.** The timing model predicts 21.2 s for regular
   key setup and 24.8 s for signing at the 90th percentile on a Ledger Nano
   S Plus [^zips-35]. That device measured 11.10 s and 13.08 s with an
   earlier signer that does not follow the release rule, and the release
   rule computes every signature twice [^zips-35].
-* **Where the restated rules live.** This draft restates the release rule
+* **Where the restated rules live.** This ZIP restates the release rule
   of valargroup/zips#35 and the address rules of valargroup/zips#42. Those
   rules could move into this ZIP, or stay in the signature and PQ
   transparent protocol ZIPs with this ZIP citing them.
@@ -2308,7 +2458,11 @@ been merged.
 
 [^bip-0350]: [BIP 350: Bech32m format for v1+ witness addresses](https://github.com/bitcoin/bips/blob/master/bip-0350.mediawiki)
 
+[^zips-27]: [valargroup/zips#27: Draft ZIP: Post-Quantum Transparent Key Derivation (closed)](https://github.com/valargroup/zips/pull/27)
+
 [^zips-35]: [valargroup/zips#35: Add a signer release rule and leave the hardware latency target open](https://github.com/valargroup/zips/pull/35)
+
+[^zips-36]: [valargroup/zips#36: Correct verifier work, hash-input and security claims in the signature ZIP](https://github.com/valargroup/zips/pull/36)
 
 [^zips-37]: [valargroup/zips#37: Correct false claims and contradictions in the protocol ZIP](https://github.com/valargroup/zips/pull/37)
 
