@@ -882,6 +882,26 @@ as secure as standard WOTS+. leanSPHINCS uses it as its one-time signature
 too. It was presented in NIST's standardization process but is not part of
 FIPS 205.
 
+**The smallest-counter rule.** Each one-time key in the hypertree always
+signs the same value, and the smallest qualifying counter fixes its digits,
+so the key reveals one set of chain values however often its position is
+used. Positions repeat in normal use. A regular key has 512 top-layer
+one-time keys, so after 27 signatures two of the signatures more likely than
+not used the same one. A high-volume key has 65,536, and reaches the same
+odds after 302 signatures. A one-time key that releases two different digit
+sets reveals, in every chain, the value at the smaller of its two digits. A
+forger then needs a valid digit hash in which each digit is at least the
+smaller revealed digit of its chain: about $2^{61}$ trials at the median
+after two digit sets, and about $2^{41}$ after three. A broken top-layer key
+can sign the root of a tree that the forger builds, so the forger can sign
+any message. Verification does not check that a counter is the smallest; a
+check would repeat the search below the published counter. Two signers of
+one key that choose different counters, such as two implementations, or a
+parallel search that returns the first counter any worker finds, break that
+key even if each is consistent with itself. The randomizer rule differs: a
+signer that takes a later qualifying candidate that it computed itself only
+spends signing budget, because its one-time keys still sign the same values.
+
 ## Signer profiles and per-key lifetime
 
 Most keys sign rarely: 99% of Zcash transparent keys have signed at most
