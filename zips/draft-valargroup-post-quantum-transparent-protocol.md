@@ -1004,11 +1004,11 @@ script does not guarantee:
 * A script can copy a stack item for one byte, so one supplied signature
   can be checked repeatedly.
 
-Under those rules and the 201-operation limit, one input could run 182
+Under those rules and the 201-operation limit, one input could run 191
 checks. A per-input limit in relay policy does not help, since a block
 producer may include any transaction that satisfies consensus.
 
-Three rules remove this:
+Four rules remove this:
 
 * `OP_CHECKPQSIGADD` replaces multisig, as `OP_CHECKSIGADD` does in
   BIP 342 [^bip-0342]. Each signature is paired with its key by position,
