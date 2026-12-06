@@ -682,10 +682,10 @@ In addition:
 ## Signature operation count
 
 A block is invalid if its transactions count more than 20,000 signature
-operations in total. The count of a transaction is the legacy count of its
-`scriptSig` and `scriptPubKey` fields and of the redeem scripts of its
-P2SH inputs, which this ZIP does not change, plus the contribution of each
-of its PQ inputs. The legacy count and the limit are inherited from
+operations in total. The count of a transaction is the legacy count of the
+`scriptSig` fields of its legacy inputs, the `scriptPubKey` fields of its
+legacy outputs and the redeem scripts of its legacy P2SH inputs, which this
+ZIP does not change, plus the contribution of each of its PQ inputs. The legacy count and the limit are inherited from
 Bitcoin; the Zcash Protocol Specification does not yet state them
 [^zips-issue-568]. The contribution of a PQ input is the smaller of:
 
