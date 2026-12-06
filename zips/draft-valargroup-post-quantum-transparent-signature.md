@@ -49,9 +49,10 @@ appear in all capitals.
 
 This ZIP proposes Bonsai, a stateless hash-based signature scheme derived
 from SPHINCS+, for authorizing spends of Zcash transparent outputs once
-ECDSA can no longer be trusted. It uses SHA-2 truncated to 160-bit internal
-values, and 18 FORS trees of height 10 under a three-layer hypertree of
-heights 16, 8 and 8, for 7,812-byte signatures and 40-byte public keys.
+ECDSA can no longer be trusted. It uses BLAKE2s and BLAKE2b truncated to
+160-bit internal values, and 18 FORS trees of height 10 under a three-layer
+hypertree of heights 16, 8 and 8, for 7,812-byte signatures and 40-byte
+public keys.
 
 One signature format serves two kinds of signer. A regular signer, for regular users that prunes the hypertree so that key setup and
 signing is faster. A high-volume signer, for exchanges,
@@ -74,8 +75,8 @@ custody funds whose spending authority survives that exposure.
 
 Hash-based signatures are the conservative choice for this. Their security
 rests only on properties of hash functions, and Zcash already relies on
-SHA-2 for its block hashes and transparent addresses. Lattice signatures
-such as ML-DSA are smaller, but rest on newer assumptions, and the
+BLAKE2b for its transaction digests and proof of work, and on BLAKE2s in
+Sapling [^protocol]. Lattice signatures such as ML-DSA are smaller, but rest on newer assumptions, and the
 stateful hash-based schemes XMSS and LMS are unsafe when a wallet is
 restored from its seed onto a second device, which wallets do routinely.
 A stateless scheme in the SPHINCS+ family needs no record of past
@@ -103,8 +104,8 @@ in under 15 seconds (see "Rationale").
 # Requirements
 
 * A signature can be forged, by a classical or quantum attacker, only by
-  breaking a property of SHA-2, with a margin of 160 bits for hash values
-  against the classical attacker modeled in "Why 160-bit internal hash
+  breaking a property of BLAKE2s or BLAKE2b, with a margin of 160 bits for
+  hash values against the classical attacker modeled in "Why 160-bit internal hash
   values?".
 * A signer keeps no state: a key restored from its seed on any number of
   devices signs safely.
@@ -131,8 +132,8 @@ FIPS 205: a few-time signature at the bottom, and a stack of
 one-time-signature trees above it that ties each signature back to the
 public key. It departs from SLH-DSA in four ways. Every hash value except
 the message digest is truncated to 20 bytes (see "Why 160-bit internal
-hash values?" and "Choice of SHA-2"). The one-time signatures use a fixed
-digit sum instead of checksum chains (see "Fixed digit sum"). The sizes
+hash values?" and "Choice of hash functions"). The one-time signatures use
+a fixed digit sum instead of checksum chains (see "Fixed digit sum"). The sizes
 are its own (see "Parameter selection"). And a signer may prune the
 hypertree, which verifiers do not see (see "Hypertree pruning").
 
@@ -204,10 +205,16 @@ of byte sequences of any length.
 * $\mathsf{be32}(i)$ is the integer $i$, with $0 \leq i < 2^{32}$, as 4 bytes in
   big-endian order. $\mathsf{be64}(i)$ is likewise 8 bytes.
 * $\mathsf{zeros}(n)$ is $n$ zero bytes.
-* $\mathsf{SHA256}$ and $\mathsf{SHA512}$ are the hash functions of FIPS 180-4
-  [^FIPS180], with outputs of 32 and 64 bytes.
-* $\mathsf{HMAC}(K, x)$ is HMAC [^FIPS198] with $\mathsf{SHA512}$, key $K$ and
-  message $x$, with a 64-byte output.
+* $\mathsf{BLAKE2s}$ and $\mathsf{BLAKE2b}$ are the sequential hash functions
+  BLAKE2s and BLAKE2b of RFC 7693 [^RFC7693], with outputs of 32 and 64
+  bytes and no salt or personalization. The output length is never
+  configured shorter: where 20 bytes are needed, $\mathsf{first20}$ is
+  applied to the full output.
+* $\mathsf{BLAKE2b}_K(x)$ is $\mathsf{BLAKE2b}$ keyed with $K$, of 20 or 40
+  bytes, as RFC 7693 specifies: the length of $K$ is set in the parameter
+  block, and $K$ padded with zeros to 128 bytes is processed as the first
+  block, before the message $x$. Its output is 64 bytes. Every such $x$ in
+  this specification is non-empty.
 * An ASCII label is its literal bytes, without a terminator or length.
 * Bits of a byte sequence are numbered from 0, most significant bit of
   each byte first. Bit 0 is the most significant bit of the first byte.
@@ -231,11 +238,11 @@ The labels are the following ASCII strings:
 
 | Label | Value | Length |
 |-------|-------|-------:|
-| $\mathsf{msgLabel}$ | `ZPQ-SHA2-160/FORS/v1` | 20 |
-| $\mathsf{dgstLabel}$ | `ZPQ-SHA2-160/DGST/v1` | 20 |
-| $\mathsf{digitLabel}$ | `ZPQ-SHA2-160/WOTS/v1` | 20 |
-| $\mathsf{siblingLabel}$ | `ZPQ-SHA2-160/pruned-node/v1` | 27 |
-| $\mathsf{keyLabel}$ | `ZPQ-SHA2-160/key/v1` | 19 |
+| $\mathsf{msgLabel}$ | `ZPQ-B2SB-160/FORS/v1` | 20 |
+| $\mathsf{dgstLabel}$ | `ZPQ-B2SB-160/DGST/v1` | 20 |
+| $\mathsf{digitLabel}$ | `ZPQ-B2SB-160/WOTS/v1` | 20 |
+| $\mathsf{siblingLabel}$ | `ZPQ-B2SB-160/pruned-node/v1` | 27 |
+| $\mathsf{keyLabel}$ | `ZPQ-B2SB-160/key/v1` | 19 |
 
 A key has one of two modes, encoded as a byte: $\mathsf{mode} = 0$ for the
 regular profile and $\mathsf{mode} = 1$ for the high-volume profile.
@@ -269,9 +276,9 @@ of tree $t$ has index $t \cdot 2^{a - j} + i$.
 
 Let $S : \mathbb{B}^{\mathbb{Y}[20]}$ be the key's public seed.
 
-* $\mathsf{F}(A, X) = \mathsf{first20}(\mathsf{SHA256}(S \,\|\, \mathsf{zeros}(44) \,\|\, A \,\|\, X))$
+* $\mathsf{F}(A, X) = \mathsf{first20}(\mathsf{BLAKE2s}(S \,\|\, \mathsf{zeros}(44) \,\|\, A \,\|\, X))$
   for $X : \mathbb{B}^{\mathbb{Y}[20]}$. Its input is 106 bytes.
-* $\mathsf{T}(A, X) = \mathsf{first20}(\mathsf{SHA512}(S \,\|\, \mathsf{zeros}(108) \,\|\, A \,\|\, X))$
+* $\mathsf{T}(A, X) = \mathsf{first20}(\mathsf{BLAKE2b}(S \,\|\, \mathsf{zeros}(108) \,\|\, A \,\|\, X))$
   for $X$ of 2, 18 or 53 values of 20 bytes. Its input is 190, 510 or
   1,210 bytes.
 * The node at height $j \geq 1$ and index $i$ of a hash tree is
@@ -279,6 +286,13 @@ Let $S : \mathbb{B}^{\mathbb{Y}[20]}$ be the key's public seed.
   $j - 1$ with indices $2i$ and $2i + 1$, and $A$ has words
   $(0, j, i)$ for a hypertree node or (hypertree leaf, $j$, index) for a
   FORS node.
+
+The first block of every $\mathsf{F}$ and $\mathsf{T}$ input is the padded
+public seed, and it is never the last block. An implementation can compute
+the hash state after that block, including BLAKE2's byte counter, once per
+key and reuse it. BLAKE2 marks the last block of an input, and each input
+has exactly one: the 128-byte input of $D$ below is a single block,
+processed as the last one.
 
 **Root from a path.** Given a node $N$ at height 0 and index $x$ of a hash
 tree, and its sibling nodes $P_1, \ldots, P_m$ from the bottom up, the node
@@ -291,9 +305,9 @@ the node at height $j$ and index $x$.
 a randomizer $R : \mathbb{B}^{\mathbb{Y}[20]}$ and a message
 $M : \mathbb{B}^{\mathbb{Y}}$:
 
-* $I = \mathsf{SHA512}(\mathsf{msgLabel} \,\|\, R \,\|\, \mathsf{PK} \,\|\, M)$,
+* $I = \mathsf{BLAKE2b}(\mathsf{msgLabel} \,\|\, R \,\|\, \mathsf{PK} \,\|\, M)$,
   with an input of $80 + |M|$ bytes;
-* $D = \mathsf{SHA512}(\mathsf{dgstLabel} \,\|\, R \,\|\, S \,\|\, I \,\|\, \mathsf{zeros}(4))$,
+* $D = \mathsf{BLAKE2b}(\mathsf{dgstLabel} \,\|\, R \,\|\, S \,\|\, I \,\|\, \mathsf{zeros}(4))$,
   with an input of exactly 128 bytes.
 
 Bits $[10t, 10t + 10)$ of $D$, for $t$ from 0 to 17, are the FORS leaf index
@@ -309,7 +323,7 @@ the single tree 0.
 one-time key at a layer, tree and leaf, and a counter $c$ with
 $0 \leq c < 2^{32}$:
 
-$G = \mathsf{first20}(\mathsf{SHA256}(\mathsf{digitLabel} \,\|\, S \,\|\, A \,\|\, V \,\|\, \mathsf{be32}(c)))$
+$G = \mathsf{first20}(\mathsf{BLAKE2s}(\mathsf{digitLabel} \,\|\, S \,\|\, A \,\|\, V \,\|\, \mathsf{be32}(c)))$
 
 where $A$ has that layer and tree, type 0 and words (leaf, 0, 0). Its input
 is 86 bytes. $G$ is *valid* when its bit 0 is zero and its digits sum to
@@ -319,9 +333,9 @@ three-bit integers, $m_i$ being bits $[1 + 3i, 4 + 3i)$.
 **Pseudorandom functions.**
 
 * Randomizer candidate $c$:
-  $\mathsf{first20}(\mathsf{HMAC}(\mathsf{SK.prf},\ S \,\|\, \mathsf{msgLabel} \,\|\, M \,\|\, \mathsf{be32}(c)))$.
+  $\mathsf{first20}(\mathsf{BLAKE2b}_{\mathsf{SK.prf}}(S \,\|\, \mathsf{msgLabel} \,\|\, M \,\|\, \mathsf{be32}(c)))$.
 * Derived sibling at address $A$:
-  $\mathsf{first20}(\mathsf{HMAC}(\mathsf{SK.prf},\ S \,\|\, \mathsf{siblingLabel} \,\|\, A))$.
+  $\mathsf{first20}(\mathsf{BLAKE2b}_{\mathsf{SK.prf}}(S \,\|\, \mathsf{siblingLabel} \,\|\, A))$.
 
 <details>
 <summary>
@@ -333,33 +347,41 @@ No two hash calls can share an input. The calls are:
 
 | Call | Hash | Input, in order | Bytes |
 |------|------|-----------------|------:|
-| $\mathsf{F}$ | $\mathsf{SHA256}$ | $S$, 44 zero bytes, $A$, one value | 106 |
-| Digit hash | $\mathsf{SHA256}$ | $\mathsf{digitLabel}$, $S$, $A$, $V$, counter | 86 |
-| $\mathsf{T}$ | $\mathsf{SHA512}$ | $S$, 108 zero bytes, $A$, then 2, 18 or 53 values | 190, 510 or 1,210 |
-| $I$ | $\mathsf{SHA512}$ | $\mathsf{msgLabel}$, $R$, $\mathsf{PK}$, $M$ | 80 + length of $M$ |
-| $D$ | $\mathsf{SHA512}$ | $\mathsf{dgstLabel}$, $R$, $S$, $I$, 4 zero bytes | 128 |
-| Parameter block | $\mathsf{SHA512}$ | $P$ | 167 |
-| Secret seeds | HMAC keyed by $K_1$ and $K_2$ | $\mathsf{keyLabel}$, mode, role, $\mathsf{SHA512}(P)$ | 85 |
-| Randomizer | HMAC keyed by $\mathsf{SK.prf}$ | $S$, $\mathsf{msgLabel}$, $M$, counter | 44 + length of $M$ |
-| Derived sibling | HMAC keyed by $\mathsf{SK.prf}$ | $S$, $\mathsf{siblingLabel}$, $A$ | 69 |
+| $\mathsf{F}$ | $\mathsf{BLAKE2s}$ | $S$, 44 zero bytes, $A$, one value | 106 |
+| Digit hash | $\mathsf{BLAKE2s}$ | $\mathsf{digitLabel}$, $S$, $A$, $V$, counter | 86 |
+| $\mathsf{T}$ | $\mathsf{BLAKE2b}$ | $S$, 108 zero bytes, $A$, then 2, 18 or 53 values | 190, 510 or 1,210 |
+| $I$ | $\mathsf{BLAKE2b}$ | $\mathsf{msgLabel}$, $R$, $\mathsf{PK}$, $M$ | 80 + length of $M$ |
+| $D$ | $\mathsf{BLAKE2b}$ | $\mathsf{dgstLabel}$, $R$, $S$, $I$, 4 zero bytes | 128 |
+| Parameter block | $\mathsf{BLAKE2b}$ | $P$ | 167 |
+| Secret seeds | $\mathsf{BLAKE2b}$ keyed by $K_1 \,\|\, K_2$, 40 bytes | $\mathsf{keyLabel}$, mode, role, $\mathsf{BLAKE2b}(P)$ | 85 |
+| Randomizer | $\mathsf{BLAKE2b}$ keyed by $\mathsf{SK.prf}$, 20 bytes | $S$, $\mathsf{msgLabel}$, $M$, counter | 44 + length of $M$ |
+| Derived sibling | $\mathsf{BLAKE2b}$ keyed by $\mathsf{SK.prf}$, 20 bytes | $S$, $\mathsf{siblingLabel}$, $A$ | 69 |
 
-The two $\mathsf{SHA256}$ calls differ in length. Within $\mathsf{F}$, and within
+The byte counts leave out the key of a keyed call.
+
+The two $\mathsf{BLAKE2s}$ calls differ in length. Within $\mathsf{F}$, and within
 $\mathsf{T}$, the address differs in type or words, and the three uses of
 $\mathsf{T}$ also differ in length. The digit hash shares its address with the
 first step of the first chain of the same one-time key, so only its label
 and length set it apart from $\mathsf{F}$.
 
-An HMAC call hashes its key, padded to 128 bytes, before its message. $I$
-and $D$ begin with different labels, and $P$ with the bytes 0, 0, 0, 20.
-$\mathsf{T}$, $P$ and every HMAC call are longer than $D$. Bytes 40 to 127
-are all zero in $\mathsf{T}$, all 0x36 or 0x5c in an HMAC call, and neither
-in $P$. For $I$ to share an input with $\mathsf{T}$ or an HMAC call, its
-bytes 60 to 79, which hold the root of the public key, would have to equal
-those fixed bytes, which needs a preimage of $\mathsf{T}$. The two HMAC
-messages under $\mathsf{SK.prf}$ start with $S$ and then differ in their
-labels. The seed derivation has a different key, and its message has the
-role byte, 0 or 1, at offset 20, where the other two have the first byte
-of a label.
+A keyed call starts from a different hash state than an unkeyed one,
+because BLAKE2 sets the key length in its parameter block [^RFC7693]: 0
+for the unkeyed calls, 40 for the seed derivation and 20 for the
+randomizer and the derived siblings. The states differ even where two
+padded keys are the same bytes. The mode and role bytes separate the four
+seed derivations. The two calls under $\mathsf{SK.prf}$ start with $S$ and
+then differ in their labels.
+
+Among the unkeyed $\mathsf{BLAKE2b}$ calls, $I$ and $D$ begin with different
+labels, and $P$ with the bytes 0, 0, 0, 20. $\mathsf{T}$ is longer than $P$
+and $D$. For $I$ to share an input with $\mathsf{T}$, the public seed of
+that $\mathsf{T}$ call would have to equal $\mathsf{msgLabel}$, and bytes 20
+to 79 of $I$, which hold the randomizer and the public key, would all have
+to be zero, since $\mathsf{T}$ pads its seed with zeros up to byte 127.
+Within one key that cannot happen: its seed would be both the label and
+zero. Across two keys it needs a public key whose root is all zero, and a
+valid tree with a fixed root needs a preimage of $\mathsf{T}$.
 
 The randomizer comes before the message in $I$, so two messages whose hash
 states collide partway through do not stay collided under a new randomizer.
@@ -367,10 +389,10 @@ The public key enters $I$, so one message gets unrelated digests under
 different keys. The four zero bytes in $D$ are a digest-grinding counter
 fixed at zero, since this parameter set does no grinding (see "Motivation
 for each parameter").
-They make the input of $D$ exactly one $\mathsf{SHA512}$ block before padding.
+They make the input of $D$ exactly one $\mathsf{BLAKE2b}$ block.
 
-$\mathsf{F}$ pads the public seed to one $\mathsf{SHA256}$ block, and $\mathsf{T}$ to one
-$\mathsf{SHA512}$ block, so a signer and a verifier compute the hash state after
+$\mathsf{F}$ pads the public seed to one $\mathsf{BLAKE2s}$ block, and $\mathsf{T}$ to one
+$\mathsf{BLAKE2b}$ block, so a signer and a verifier compute the hash state after
 that block once per key.
 </details>
 
@@ -418,12 +440,12 @@ by its bytes. Heights are listed bottom layer first.
 | 112 | 24 | Digit label | $\mathsf{digitLabel}$ |
 | 136 | 31 | Derived sibling label | $\mathsf{siblingLabel}$ |
 
-$\mathsf{SHA512}(P)$ is
-`37098baae7b6f8107f3a801069d7f031bb9a922adc615360d71fe2eda8d2835341992a48f998278f3dd3a5d804cc5c40aafa7497bf506830d8718fa76b875b2b`.
+$\mathsf{BLAKE2b}(P)$ is
+`8c3d4d624b3141230979eac28fa52c798daaaf3c01e75f24ff2ff9c24becaf396d4439e0cc028c3da2d2f9523d31e76cf5342011da26fae838790323e945e459`.
 
 **Secret seeds.** For $\mathsf{role} = 0$ and $\mathsf{role} = 1$:
 
-$\mathsf{first20}(\mathsf{HMAC}(K_1 \,\|\, K_2,\ \mathsf{keyLabel} \,\|\, \mathsf{mode} \,\|\, \mathsf{role} \,\|\, \mathsf{SHA512}(P)))$
+$\mathsf{first20}(\mathsf{BLAKE2b}_{K_1 \,\|\, K_2}(\mathsf{keyLabel} \,\|\, \mathsf{mode} \,\|\, \mathsf{role} \,\|\, \mathsf{BLAKE2b}(P)))$
 
 where $\mathsf{mode}$ and $\mathsf{role}$ are single bytes. Role 0 gives
 $\mathsf{SK.seed}$ and role 1 gives $\mathsf{SK.prf}$, each of type
@@ -453,6 +475,16 @@ and 2 sign. If each seed came from one input alone, reusing $K_1$ with
 another $K_2$ would make those one-time keys sign two different roots.
 Here a change to either input gives unrelated seeds, and so a different
 key.
+
+The secret seeds, the randomizer and the derived siblings use BLAKE2b's
+own keyed mode rather than HMAC. HMAC pads a short key with zeros, so to
+it a 20-byte key and the same key followed by 20 zero bytes are one key.
+BLAKE2 sets the key length in its parameter block, so they give different
+functions [^RFC7693]. No weakness of HMAC is assumed, and none is known to
+affect this scheme. The keyed mode is the one the analysis of BLAKE2's
+modes covers [^LMN17], and it takes one pass over its input where HMAC
+takes two. Only signers make these calls, so the choice does not affect
+verification.
 </details>
 
 **One-time keys.** The secret of chain $i$ of a one-time key is
@@ -615,7 +647,7 @@ a Ledger Nano S Plus, an iPhone 16e and an x86-64 server without SHA-NI.
 
 | Parameter set | Hash bits | Bytes | Ledger signing | Mobile signing | Server signing | Verifier work |
 |---------------|----------:|------:|---------------:|---------------:|---------------:|--------------:|
-| Bonsai (regular / high-volume) | 160 | 7,812 | 13.1 s | 0.03 / 0.04 s | 0.14 s | 1× |
+| Bonsai (regular / high-volume) | 160 | 7,812 | 12.1 s | 0.03 / 0.04 s | 0.14 s | 1× |
 | leanSPHINCS, SHA-256 in place of Keccak-256 | 128 | 7,740 | 76.0 s | 0.16 s | 0.51 s | 0.6× |
 | SHA2-128s | 128 | 7,856 | 332.4 s | 0.10 s | 0.97 s | 2.8× |
 | SHA2-192s | 192 | 16,224 | 651.9 s | 0.17 s | 1.7 s | 4.0× |
@@ -626,7 +658,10 @@ Ledger and server signing are 90th percentiles, except the SLH-DSA sets on
 the Ledger, which signed once each [^evidence-site-benchmarks]
 [^evidence-bonsai-hardware-wallets] [^evidence-ledger-slh-dsa-sha2]
 [^evidence-ledger-hash-alternatives]. Verifier work is modeled
-[^evidence-bonsai-model].
+[^evidence-bonsai-model]. Bonsai's Ledger figure is measured with BLAKE2
+[^Bonsai-measurements]. Its phone and server figures, and the modeled
+verifier work, were taken with the SHA-2 functions of an earlier draft and
+have not been repeated with BLAKE2.
 
 The 128-bit sets and leanSPHINCS fall below our hash-width requirement
 (see "Why 160-bit internal hash values?"). At the 192-bit level, the
@@ -658,24 +693,28 @@ each is sized to cost 160 bits:
   With 160-bit outputs, that takes about $2^{160}$ tries. Every hash input
   starts with the key's public seed and the hash's own address, so one try
   can only hit one target, however many targets exist [^HRS16]. FIPS 205
-  makes the same assumption about truncated SHA-2 [^FIPS205]. The best
-  published attacks on SHA-2 work only on reduced versions: 45 of
-  SHA-256's 64 rounds and 50 of SHA-512's 80 [^KRS12].
-* **Internal state (DM-SPR).** SHA-2 reads a long input one block at a
+  makes the same assumption about its truncated hashes [^FIPS205]. The
+  published analyses of BLAKE2 reach reduced-round versions, or its
+  compression function taken alone [^GKNWW14] [^EFK15].
+* **Internal state (DM-SPR).** BLAKE2 reads a long input one block at a
   time and carries a running internal state between blocks. If an
   attacker's input reaches the same state as the target's partway
   through, the attacker can append the target's remaining blocks and get
   the same output [^PKC22]. A collision in a $c$-bit state costs about
-  $2^{c/2}$: $2^{128}$ for SHA-256, below our $2^{160}$ target. We
-  therefore use SHA-512 for every hash whose input would take more than
-  one SHA-256 block after the public seed's block: the tree nodes and the
-  compression of FORS and one-time public keys. SHA-512's 512-bit state
-  puts a collision at $2^{256}$, 96 bits above the target. The margin is
-  deliberate: collision attacks gained about 46 bits on SHA-0 [^MP08] and
-  19 bits on SHA-1 [^SHAmbles], and the SHA-256 SPHINCS+ parameter sets
-  for NIST category 5 lost about 40 bits through their internal state
-  [^PKC22], which is why FIPS 205 also uses SHA-512 there [^FIPS205].
-  SHA-256 remains in the chain steps, FORS leaves, secret derivation and
+  $2^{c/2}$: $2^{128}$ for BLAKE2s, below our $2^{160}$ target. We
+  therefore use BLAKE2b for $\mathsf{T}$, the hash that compresses
+  several values: the 18 FORS roots and the 53 chain ends of a one-time
+  key each span several blocks. BLAKE2b's 512-bit state puts a collision
+  at $2^{256}$, 96 bits above the target. Two inputs of equal length that
+  reach the same state also collide in the whole hash once the same
+  blocks are appended to both, so BLAKE2b's collision resistance covers
+  its internal state [^LMN17]. The margin is deliberate: collision attacks
+  gained about 46 bits on SHA-0 [^MP08] and 19 bits on SHA-1 [^SHAmbles],
+  and the SHA-256 SPHINCS+ parameter sets for NIST category 5 lost about
+  40 bits through their internal state [^PKC22], which is why FIPS 205
+  uses a 512-bit state there [^FIPS205]. Tree nodes use $\mathsf{T}$ as
+  well, although a node's two children would fit in one BLAKE2s block.
+  BLAKE2s remains in the chain steps, FORS leaves, secret derivation and
   digit hash. For all but the digit hash, the input fits in one block
   after the public seed's block, so the only internal state before the
   output is fixed by the public seed, and the attacker cannot change it.
@@ -698,12 +737,12 @@ hash call can aim at only one key. The per-key figure is therefore also
 roughly the chance that some key on the chain is forged, provided every
 key's public seed is its own and unpredictable and every key stays within
 its signing budget (see "Specification"). Secret values come from the
-secret seeds through SHA-256 used as a pseudorandom function, and the
-secret seeds and randomizers through HMAC-SHA-512, so guessing them also
+secret seeds through BLAKE2s used as a pseudorandom function, and the
+secret seeds and randomizers through keyed BLAKE2b, so guessing them also
 costs 2¹⁶⁰.
 
 **The message digest.** It is the one hash not truncated to 20 bytes. It
-follows the layout of SLH-DSA with SHA-2 [^FIPS205]: the randomizer comes
+follows the layout of SLH-DSA [^FIPS205]: the randomizer comes
 before the message, and the public key is hashed with it. A chosen-message
 attacker therefore cannot predict which FORS leaves a signature will
 reveal, and cannot prepare two messages in advance that share a digest. A
@@ -745,7 +784,10 @@ substantially over the coming decades. Budgeting an aggressive 100,000-fold
 cost improvement, and an attacker spending \$1 trillion a year in today's
 dollars, gives about 2¹¹⁸·⁹ SHA-2 invocations a year. As a physical ceiling
 we also consider 2¹³³·⁸ a year: all sunlight reaching Earth, spent at the
-minimum energy a bit operation can cost [^evidence-attacker-models].
+minimum energy a bit operation can cost [^evidence-attacker-models]. The
+model counts SHA-2 invocations because that is what mining hardware
+computes. We take it as the measure of what one hash evaluation costs an
+attacker, whichever hash is attacked.
 
 Against the assumed attacker, 128-bit values leave about a 1 in 550 chance
 per year, which we consider inappropriate once a margin for cryptanalysis
@@ -759,26 +801,73 @@ longer, and each one-time signature also needs more chains to sign the
 longer value. In an earlier candidate profile, the signature grew 31%,
 from 8,536 to 11,200 bytes [^evidence-ledger-width-18x9].
 
-## Choice of SHA-2
+## Choice of hash functions
 
-SHA-512 serves wherever security depends on DM-SPR (see "Security
-analysis"), and also for the message digest, the randomizer and the
-derivation of the secret seeds, the last two as HMAC-SHA-512. SHA-256
-serves everywhere else. SLH-DSA makes the same split at its 192- and
-256-bit levels [^FIPS205]. We compared SHA-2 with the alternatives:
+BLAKE2b serves wherever security depends on DM-SPR (see "Security
+analysis"), and also for the tree nodes, the message digest, the
+randomizer and the derivation of the secret seeds, the last two in its
+keyed mode. BLAKE2s serves everywhere else: the chain steps, FORS leaves,
+secrets and digit hash. SLH-DSA makes the same split between a narrow and
+a wide hash at its 192- and 256-bit levels [^FIPS205]. The reasons for
+BLAKE2 are:
 
-| Hash option | Ledger signing, relative to SHA-2 | In FIPS 205 | In Zcash today | Conclusion |
-|-------------|-----------------------------------|-------------|----------------|------------|
-| **SHA-2 (selected)** | 1.00× | Used by the 192- and 256-bit SLH-DSA sets | Block hashes, transparent addresses, Sprout signatures [^protocol] | Selected. |
-| SHAKE256 | 4.47×: 74.6 s against 16.7 s with 128f parameters [^evidence-ledger-hash-alternatives] | Standardized alternative | None | Rejected. It does guarantee its internal state against collisions, but it is far slower on the device. |
-| BLAKE2b | 1.33×: 32.45 s against 24.41 s, on an earlier 24-byte pruned 15×10 prototype [^evidence-ledger-hash-alternatives] | Outside | Transaction digests | Rejected. Its 512-bit state has no rated collision resistance beyond the hash as a whole, and it signs more slowly. |
-| BLAKE3 | 0.95×: 23.20 s against the same control and prototype [^evidence-ledger-hash-alternatives] | Outside | ZIP 2005 key derivation [^zip-2005] | Rejected. Its 256-bit state caps DM-SPR at 128 bits, so it could only stand in for SHA-256 in the chains and leaves. |
-| BLAKE2s | 0.84× only as hand-written assembly; 1.04–1.09× compiled from Rust [^evidence-blake2s-vs-sha256] | Outside | Sapling nullifiers, viewing keys | Rejected. Same 256-bit state limit, and any gain depends on hand-written code and the verifier's hardware. |
-| Keccak-256 | Not measured | Outside | None | Rejected. Built on the same permutation as SHAKE256, the slowest option we measured. |
+* **Zcash already uses both.** BLAKE2b hashes transaction digests and the
+  proof of work, and Sapling uses BLAKE2s [^protocol]. Nodes, wallets and
+  hardware wallets already carry both, so the scheme adds no hash function
+  to any of them.
+* **Signatures are meant to be verified inside proofs.** In a design
+  under study for post-quantum shielded spends, the signature is made
+  outside the transaction's proof and verified inside it
+  [^pqzcash-bonsai]. That study counts 442 SHA-256 and 248 SHA-512
+  compressions to verify a signature on a 32-byte message with the earlier
+  draft's hashes, the public seed's block included once for each. With
+  BLAKE2 the same calls take 442 BLAKE2s and 245 BLAKE2b compressions:
+  three fewer wide ones, because BLAKE2 adds no length padding. In its
+  proof system a BLAKE2s compression takes 16,096 committed digits and a
+  BLAKE2b compression 38,528, against 15,160 for SHA-256 and 38,608 for
+  SHA-512. Its estimate of prover work is lower for both BLAKE2 functions:
+  123,088 and 294,336 units against 139,732 and 355,544
+  [^pqzcash-circuits]. By these figures a verification commits about 2%
+  more digits with BLAKE2 and takes about 16% less prover work. The totals
+  are our arithmetic on that study's figures. It has not published them
+  for BLAKE2.
+* **The short calls need a narrow hash.** With BLAKE2b for the short
+  calls too, a verification would take 683 BLAKE2b compressions, about 60%
+  more by either measure. On a 32-bit hardware wallet it is also far
+  slower (see the table).
+* **The hardware wallet requirement is met.** With the complete streaming
+  signer, a Ledger Nano S Plus sets up a regular key in 9.6 s and signs in
+  12.1 s at the 90th percentile of ten signatures [^Bonsai-measurements].
 
-SHA-2 is also believed to be cheaper than Keccak inside zero-knowledge
-proofs, which matters if signatures are later proved in a SNARK (see
-"Pricing bandwidth against verification").
+Collision attacks on step-reduced SHA-2 advanced in 2026: practical
+collisions reached 35 steps of SHA-256 and SHA-512 [^LLWS26], a colliding
+pair was published for 36 steps of SHA-512 [^YY26], and an attack that
+has not been run is claimed for 39 of SHA-256's 64 steps [^PBT26]. None
+of these threatens the full functions, and collisions are not what this
+scheme's truncated outputs rely on. This draft does not claim that either
+family has the larger margin.
+
+We compared the options on a Ledger Nano S Plus:
+
+| Hash option | Key setup and median signing | In Zcash today | Conclusion |
+|-------------|------------------------------|----------------|------------|
+| **BLAKE2s and BLAKE2b (selected)** | 16.7 s and 16.3 s | Transaction digests, proof of work, Sapling [^protocol] | Selected. |
+| BLAKE2b for the short calls too | 42.8 s and 34.5 s | The same | Rejected. Slower on the device, and about 60% more to prove. |
+| BLAKE2s alone | 16.3 s and 14.3 s | The same | Rejected. Its 256-bit state caps DM-SPR at 128 bits for the hashes that span several blocks. |
+| BLAKE3 with BLAKE2b | 18.8 s and 17.1 s | ZIP 2005 key derivation [^zip-2005] | Rejected. It could only stand in for BLAKE2s, has the same 256-bit state, and was not faster as built. |
+| SHA-256 and SHA-512 | 21.4 s and 22.8 s; 10.7 s and 11.3 s with hand-optimized code | Block hashes, transparent addresses, Sprout signatures [^protocol] | The earlier draft's choice. Comparable on the device once each has optimized code, and more prover work inside a proof by the figures above. |
+| SHAKE256 | 4.47 times SHA-2 on an earlier comparison: 74.6 s against 16.7 s with 128f parameters [^evidence-ledger-hash-alternatives] | None | Rejected. It does guarantee its internal state against collisions, but it is far slower on the device. |
+| Keccak-256 | Not measured | None | Rejected. Built on the same permutation as SHAKE256, the slowest option we measured. |
+
+The first five rows come from one benchmark that keeps the top tree on the
+device, leaves out the signature transfer and hashes with library code
+unless stated [^Bonsai-hash-comparison]. They compare with each other, not
+with the streaming signer's times above. That signer reaches 9.6 s and
+12.1 s only with hand-written Thumb-2 code for $\mathsf{F}$; with library
+code it takes 17.1 s to set up and signs in 17.1 s at the 90th percentile
+[^Bonsai-measurements]. An earlier measurement likewise found BLAKE2s
+faster than SHA-256 on this device only as hand-written assembly
+[^evidence-blake2s-vs-sha256].
 
 ## Fixed digit sum
 
@@ -804,6 +893,20 @@ This construction is WOTS+C from SPHINCS+C [^SPHINCS+C], which proves it
 as secure as standard WOTS+. leanSPHINCS uses it as its one-time signature
 too. It was presented in NIST's standardization process but is not part of
 FIPS 205.
+
+A fault during signing is the known weakness of this family on hardware:
+one corrupted tree computation makes a one-time key sign two different
+values, and a few such signatures allow a forgery [^CMP18]. A one-time
+signature that splits the checksum into segments, WOTS+CS, has been
+proposed against this, together with a signer-side cache of the nodes
+below each subtree root [^WOTS+CS]. We keep WOTS+C. A segmented checksum
+is still a checksum: it would change what every verifier checks and bring
+back checksum chains, which the fixed digit sum removes. Signer-side
+defences, such as caching or computing each tree twice and comparing,
+leave signatures and verification unchanged [^Genet23], so a signer can
+add them without a change to this specification. Computing every tree
+twice roughly doubles signing time [^Bonsai-security]. The timings in this
+document are for a signer without that defence.
 
 ## Signer profiles and per-key lifetime
 
@@ -862,16 +965,16 @@ key generated on a phone from being imported into a hardware wallet.
 ### Hypertree pruning
 
 The top tree's 2¹⁶ one-time keys take about 3 s to build on four server
-vCPUs [^evidence-site-benchmarks] but an estimated 24 minutes on a Ledger
+vCPUs [^evidence-site-benchmarks] but an estimated 20 minutes on a Ledger
 Nano S Plus, scaled from the measured setup of a 2⁹ slice
-[^evidence-bonsai-hardware-wallets]. A regular signer therefore fixes some
+[^Bonsai-measurements]. A regular signer therefore fixes some
 bits of the position and signs only from positions that have them. It
 builds only the parts of the trees those positions use, and retries the
 randomizer until the message digest selects one of them.
 
 | Layer | Height | Pruned bits | Keys built | Saves |
 |-------|-------:|------------:|-----------:|-------|
-| Top | 16 | 7 | 2⁹ of 2¹⁶ | Key setup: 11.1 s instead of about 24 minutes |
+| Top | 16 | 7 | 2⁹ of 2¹⁶ | Key setup: 9.6 s instead of about 20 minutes |
 | Middle | 8 | 1 | 2⁷ of 2⁸ | Signing time |
 | Bottom | 8 | 1 | 2⁷ of 2⁸ | Signing time |
 
@@ -969,7 +1072,7 @@ beats:
    2²⁸ for a high-volume signer.
 3. On a Ledger Nano S Plus, regular key setup within 15 s and 90% of
    signatures within 15 s, including the USB transfer.
-4. On a 4-vCPU x86-64 server without SHA-NI, high-volume key setup within
+4. On a 4-vCPU x86-64 server, high-volume key setup within
    10 s and signing within 1 s.
 
 Among the layouts that pass, we pick by a fixed rate between signature
@@ -1002,10 +1105,14 @@ situations, and neither is close to a limit today:
 Rather than weighting the two equally, we use a 2:1 rate: a signature 10%
 smaller is worth up to 20% more verifier hashing. A layout's cost against
 another is its relative change in bytes plus half its relative change in
-verifier hashes; below zero, it is the better layout. Verifier work is
+verifier hashes; below zero, it is the better layout. The comparison was
+made with the SHA-2 functions of an earlier draft: verifier work is
 counted in hash blocks, a SHA-512 block weighing 1.7 SHA-256 blocks. The
 chosen layout needs 849 such blocks, 4.0 times fewer than SHA2-192s
-[^evidence-bonsai-model].
+[^evidence-bonsai-model]. The layout was kept when the hash functions
+changed, and the comparison has not been repeated with BLAKE2. The calls
+are the same ones: 442 narrow and 245 wide compressions for the chosen
+layout (see "Choice of hash functions").
 
 Earlier measurements rejected Winternitz width 16 at this rate. On a
 previous four-layer layout, width 16 made signatures 11.8% smaller but
@@ -1019,7 +1126,7 @@ trades bytes against signing time and verifier work:
 | Parameter | Value | What sets it |
 |-----------|-------|--------------|
 | Hash value size | 20 bytes | Second-preimage and DM-SPR margin; see "Why 160-bit internal hash values?" |
-| Top layer height | 16 | High-volume lifetime and key setup: all 2¹⁶ one-time keys build in about 3.1 s on four vCPUs, within 10 s. A Ledger builds a 2⁹ slice in 11.1 s. |
+| Top layer height | 16 | High-volume lifetime and key setup: all 2¹⁶ one-time keys build in about 3.1 s on four vCPUs, within 10 s. A Ledger builds a 2⁹ slice in 9.6 s. |
 | Number of layers | 3 | Size: each layer adds a 1,064-byte one-time signature plus its authentication path. |
 | Lower layer heights | 8, 8 | Signing time. A regular signer keeps 2⁷ of each lower tree's 2⁸ keys. |
 | FORS | 18 trees of height 10 | With h = 32, meets both lifetime targets, at 3,960 bytes. |
@@ -1045,8 +1152,9 @@ Its neighbours, all with 53 chains:
 | 7,852 | 16, 8, 8 · 20×9 | lower prune 0, 1 · grinding 1 · digit sum 230 | 24.9 s | 2²¹·⁶ | 2²⁸·¹ | 859 | +1.08% |
 
 The search runs in the Bonsai workbench [^Bonsai-workbench] from the same
-model that gives the figures above [^evidence-bonsai-model]. The
-implementation is published separately [^Bonsai-code].
+model that gives the figures above [^evidence-bonsai-model]. Its signing
+times and verifier hashes are those of the earlier draft's SHA-2
+functions. The implementation is published separately [^Bonsai-code].
 
 ## Why choose a custom scheme over leanSPHINCS, SPHINCS-G or BLINCS?
 
@@ -1065,9 +1173,9 @@ verifier work over signature size. Adapted to our 160-bit width at its
 | leanSPHINCS | 8,388 bytes | 34.3 s | 20.57 s |
 | leanSPHINCS, FORS instead of its WOTS forest | 9,908 bytes | 33.9 s | 18.89 s |
 
-All three rows use the earlier signer's assembly hashing. With the current
-plain-Rust hashing, Bonsai takes 11.10 s to set up and 13.08 s to
-sign at the 90th percentile; leanSPHINCS has not been rerun with it.
+All three rows use SHA-2 and an earlier signer's assembly hashing. With
+BLAKE2, Bonsai takes 9.6 s to set up and 12.1 s to sign at the 90th
+percentile [^Bonsai-measurements]; leanSPHINCS has not been rerun with it.
 
 Even at equal width, leanSPHINCS is 7% larger and takes 69% longer to set
 up, although it signs somewhat faster. Its WOTS forest also relies on a
@@ -1080,8 +1188,8 @@ level.
 **SPHINCS-G.** Project Eleven's SPHINCS-G prepares signing positions in
 advance, and at signing time searches randomizers until the message hash
 lands on one of them [^SPHINCS-G]. On a Nano S Plus this cut signing to
-0.94 s at the median, whereas Bonsai's regular signer takes
-13.08 s at the 90th percentile with its current hashing [^evidence-ledger-sphincs-g].
+0.94 s at the median [^evidence-ledger-sphincs-g], whereas Bonsai's
+regular signer takes 12.1 s at the 90th percentile [^Bonsai-measurements].
 We do not adopt it because:
 
 * **It keeps state.** Each prepared position must be used once and then
@@ -1117,16 +1225,19 @@ adopt it because:
 * **BLAKE3 limits DM-SPR to 128 bits.** BLAKE3 carries a 256-bit chaining
   value between blocks, and compressing a 352-byte one-time public key
   spans six blocks. A collision in that chaining value therefore costs
-  about 2¹²⁸, with no margin above its own target (see "Choice of SHA-2").
-* **Its verifier does about four times the hashing.** A verification takes
-  about 3,400 BLAKE3 compressions, against 849 hash blocks for
-  Bonsai. At our 2:1 rate, halving the signature does not pay for that
-  much extra hashing (see "Pricing bandwidth against verification").
+  about 2¹²⁸, with no margin above its own target (see "Choice of hash
+  functions").
+* **Its verifier does four to five times the hashing.** A verification
+  takes about 3,400 BLAKE3 compressions, against 442 BLAKE2s and 245
+  BLAKE2b compressions for Bonsai. At our 2:1 rate, halving the signature
+  does not pay for that much extra hashing (see "Pricing bandwidth against
+  verification").
 
 
 # Reference implementation
 
-The Bonsai repository [^Bonsai-code] holds a Rust implementatin with reference test vectors.
+The Bonsai repository [^Bonsai-code] holds a Rust implementation, the
+`zpq-blake2-160` crate, with reference test vectors.
 
 
 # References
@@ -1139,9 +1250,19 @@ The Bonsai repository [^Bonsai-code] holds a Rust implementatin with reference t
 
 [^FIPS205]: [FIPS 205: Stateless Hash-Based Digital Signature Standard. National Institute of Standards and Technology, August 2024.](https://csrc.nist.gov/pubs/fips/205/final)
 
-[^FIPS180]: [FIPS 180-4: Secure Hash Standard (SHS). National Institute of Standards and Technology, August 2015.](https://csrc.nist.gov/pubs/fips/180-4/upd1/final)
+[^RFC7693]: [RFC 7693: The BLAKE2 Cryptographic Hash and Message Authentication Code (MAC). November 2015.](https://www.rfc-editor.org/rfc/rfc7693)
 
-[^FIPS198]: [FIPS 198-1: The Keyed-Hash Message Authentication Code (HMAC). National Institute of Standards and Technology, July 2008.](https://csrc.nist.gov/pubs/fips/198-1/final)
+[^LMN17]: [Atul Luykx, Bart Mennink and Samuel Neves. "Security Analysis of BLAKE2's Modes of Operation". IACR Transactions on Symmetric Cryptology, 2016(1).](https://eprint.iacr.org/2016/827)
+
+[^GKNWW14]: [Jian Guo, Pierre Karpman, Ivica Nikolić, Lei Wang and Shuang Wu. "Analysis of BLAKE2". CT-RSA 2014.](https://eprint.iacr.org/2013/467)
+
+[^EFK15]: [Thomas Espitau, Pierre-Alain Fouque and Pierre Karpman. "Higher-Order Differential Meet-in-the-Middle Preimage Attacks on SHA-1 and BLAKE". CRYPTO 2015.](https://eprint.iacr.org/2015/515)
+
+[^LLWS26]: [Yingxin Li, Fukang Liu, Gaoli Wang and Jiali Shi. "Pushing the Limit of Memory-efficient Collision Attack Framework for SHA-2". CRYPTO 2026.](https://eprint.iacr.org/2026/1080)
+
+[^YY26]: [Sitong Yuan and Hongbo Yu. "Time–Memory Tradeoffs for Message Modification in Step-Reduced SHA-512". Cryptology ePrint Archive, Paper 2026/3005.](https://eprint.iacr.org/2026/3005)
+
+[^PBT26]: [Dariia Porechna, Jeremy Benisek, Mitchell Travers, Brian Carpenter, Pontus Olovsson, Damian Kuthoore and Jordan Newman. "Free State Words, Claws and Lists: A Collision Attack on 39-Step SHA-256 in One MiB". arXiv:2611.38903, November 2026.](https://arxiv.org/abs/2611.38903)
 
 [^SPHINCS+]: [Daniel J. Bernstein, Andreas Hülsing, Stefan Kölbl, Ruben Niederhagen, Joost Rijneveld and Peter Schwabe. "The SPHINCS+ Signature Framework". ACM CCS 2019.](https://eprint.iacr.org/2019/1086)
 
@@ -1157,11 +1278,15 @@ The Bonsai repository [^Bonsai-code] holds a Rust implementatin with reference t
 
 [^PKC22]: [Ray Perlner, John Kelsey and David Cooper. "Breaking Category Five SPHINCS+ with SHA-256". PQCrypto 2022.](https://eprint.iacr.org/2022/1061)
 
-[^KRS12]: [Dmitry Khovratovich, Christian Rechberger and Alexandra Savelieva. "Bicliques for Preimages: Attacks on Skein-512 and the SHA-2 family". FSE 2012.](https://eprint.iacr.org/2011/286)
-
 [^MP08]: [Stéphane Manuel and Thomas Peyrin. "Collisions on SHA-0 in One Hour". FSE 2008.](https://iacr.org/archive/fse2008/50860017/50860017.pdf)
 
 [^SHAmbles]: [Gaëtan Leurent and Thomas Peyrin. "SHA-1 is a Shambles: First Chosen-Prefix Collision on SHA-1 and Application to the PGP Web of Trust". USENIX Security 2020.](https://eprint.iacr.org/2020/014)
+
+[^CMP18]: [Laurent Castelnovi, Ange Martinelli and Thomas Prest. "Grafting Trees: a Fault Attack against the SPHINCS framework". PQCrypto 2018.](https://eprint.iacr.org/2018/102)
+
+[^Genet23]: [Aymeric Genêt. "On Protecting SPHINCS+ Against Fault Attacks". IACR Transactions on Cryptographic Hardware and Embedded Systems, 2023(2).](https://eprint.iacr.org/2023/042)
+
+[^WOTS+CS]: ["Fault Attack Countermeasures for SPHINCS+: WOTS+ with Checksum Segmentation and Subtree Root Children Caching". IACR Transactions on Cryptographic Hardware and Embedded Systems, 2026(3), pp. 1–23.](https://tches.iacr.org/index.php/TCHES/article/view/13073)
 
 [^BUFF]: [Cas Cremers, Samed Düzlü, Rune Fiedler, Marc Fischlin and Christian Janson. "BUFFing signature schemes beyond unforgeability and the case of post-quantum signatures". IEEE Symposium on Security and Privacy 2021.](https://eprint.iacr.org/2020/1525)
 
@@ -1173,13 +1298,19 @@ The Bonsai repository [^Bonsai-code] holds a Rust implementatin with reference t
 
 [^BLINCS]: [BLINCS: stateless hash-based signatures on BLAKE3. Specification of BLINCS-48-X, draft 0.6.0. servil-software-factory/blincs repository, SPEC.md, commit b348a51.](https://github.com/servil-software-factory/blincs/blob/b348a51aa387896d6179d0b14c11d142db7a6a4b/SPEC.md)
 
-[^Bonsai-code]: [Bonsai: specification and reference implementation. valargroup/bonsai repository, commit 995e708.](https://github.com/valargroup/bonsai/tree/995e708f43a783520e0f7beb462ad314f01eabf3)
+[^Bonsai-code]: [Bonsai: specification and reference implementation. valargroup/bonsai repository, commit a0d7ec5.](https://github.com/valargroup/bonsai/tree/a0d7ec57a30cb14848a924ff50327aeedf23703f)
+
+[^Bonsai-hash-comparison]: [Compare SHA-2, BLAKE2 and BLAKE3 on the Ledger Nano S Plus. valargroup/bonsai repository, pull request 31.](https://github.com/valargroup/bonsai/pull/31)
+
+[^pqzcash-bonsai]: [Bonsai spend authorization. zcash/pqzcash repository, ragu-pcs/auth-bonsai.md, commit 15c56ec.](https://github.com/zcash/pqzcash/blob/15c56ece95f4dd7d745f87c719612d095c2048a4/ragu-pcs/auth-bonsai.md)
+
+[^pqzcash-circuits]: [Kishu circuits: cost of each hash compression. zcash/pqzcash repository, ragu-pcs/kishu-circuits.md, commit 15c56ec.](https://github.com/zcash/pqzcash/blob/15c56ece95f4dd7d745f87c719612d095c2048a4/ragu-pcs/kishu-circuits.md)
 
 [^Bonsai-workbench]: [Bonsai workbench: layout search and timing model.](https://bonsai.zakura.com/lab/#search)
 
-[^Bonsai-security]: [Bonsai security notes: what is proven, signing lifetimes and unlucky keys. valargroup/bonsai repository, docs/security.md, commit 995e708.](https://github.com/valargroup/bonsai/blob/995e708f43a783520e0f7beb462ad314f01eabf3/docs/security.md)
+[^Bonsai-security]: [Bonsai security notes: what is proven, signing lifetimes and unlucky keys. valargroup/bonsai repository, docs/security.md, commit a0d7ec5.](https://github.com/valargroup/bonsai/blob/a0d7ec57a30cb14848a924ff50327aeedf23703f/docs/security.md)
 
-[^Bonsai-measurements]: [Bonsai: measurements and vectors. valargroup/bonsai repository, docs/measurements.md, commit 995e708.](https://github.com/valargroup/bonsai/blob/995e708f43a783520e0f7beb462ad314f01eabf3/docs/measurements.md)
+[^Bonsai-measurements]: [Bonsai: measurements and vectors. valargroup/bonsai repository, docs/measurements.md, commit a0d7ec5.](https://github.com/valargroup/bonsai/blob/a0d7ec57a30cb14848a924ff50327aeedf23703f/docs/measurements.md)
 
 [^evidence-bonsai-model]: [Bonsai model figures: lifetimes, security of real keys, Ledger timing model and verifier work. valargroup/sphincs-evidence repository, bonsai-model/, commit 1ff39bf.](https://github.com/valargroup/sphincs-evidence/tree/1ff39bf6527c42b4d593db7d86d516ac81a29a03/bonsai-model)
 
