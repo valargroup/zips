@@ -325,6 +325,14 @@ full validator MUST verify that the value pool delta for `bundleType = 0`
 equals the total value of the legacy and PQ coins that the transaction
 spends, minus the total value of its legacy and PQ outputs.
 
+The total value of the legacy and PQ outputs of a v7 transaction MUST NOT
+exceed $\mathsf{MAX\_MONEY}$. This total is a sum over the integers: an
+implementation MUST compute it with checked arithmetic and MUST NOT let it
+wrap. Each output value is at most $\mathsf{MAX\_MONEY}$, so adding the
+values in order and rejecting the transaction once the running total
+exceeds $\mathsf{MAX\_MONEY}$ never overflows a signed 64-bit integer.
+An output of value zero remains valid.
+
 PQ coins are part of the transparent chain value pool. This ZIP defines no
 new value pool.
 
@@ -592,8 +600,8 @@ invalid if any of the following holds.
 3. A legacy transparent input spends a PQ coin, or a PQ input spends a
    legacy coin.
 4. A PQ input does not satisfy [Spending a PQ output].
-5. The value pool delta of its transparent bundle does not satisfy
-   [Value pool delta].
+5. Its legacy and PQ output values, or the value pool delta of its
+   transparent bundle, do not satisfy [Value pool delta].
 6. It is a coinbase transaction and has `pq_in_count` greater than zero.
 
 In addition:
