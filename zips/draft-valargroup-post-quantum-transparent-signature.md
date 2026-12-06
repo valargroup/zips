@@ -239,7 +239,9 @@ The labels are the following ASCII strings:
 
 A key has one of two modes, encoded as a byte: $\mathsf{mode} = 0$ for the
 regular profile and $\mathsf{mode} = 1$ for the high-volume profile. Key
-generation and signing MUST reject any other mode value.
+generation and signing MUST reject any other mode value. Verification does
+not take a mode: one procedure verifies the signatures of keys in either
+mode.
 
 ## Addresses
 
