@@ -1048,15 +1048,15 @@ Each property has an identifier of the form *area*-*N*. Its fields are:
 * **Method**: how a test checks it.
 * **Pass condition**: the result that a conforming implementation gives.
 * **Negative control**: a broken implementation, or a recorded attack, that
-  the test MUST fail.
+  the test fails.
 * **Tier**: pull request, nightly, or release device.
 * **Construction**: how the property changes under another checksum
   construction, or under the key-generation proposal of valargroup/zips#38.
   The field is present only when the property changes. The column "Changes
   under" of the summary names the cause.
 
-A test MUST run its negative control and show that the control fails before
-the test counts as evidence.
+A test counts as evidence only after it runs its negative control and
+shows that the control fails.
 
 Some properties test SHOULD rules: release-13, budget-9, and the extension
 case of addr-10. An implementation records a failure of a SHOULD rule as a
@@ -1072,9 +1072,9 @@ implementation fails it. Until the open question on header proof of work
 is answered, settle-6 is informative, and its failure does not count
 against conformance.
 
-An implementation MAY omit the properties of a function it does not
-implement, such as the device properties for a wallet without device
-support, and MUST state which properties it omits.
+An implementation that lacks a function, such as a wallet without device
+support, omits the properties of that function and states which
+properties it omits.
 
 ## Key derivation and generation properties
 
@@ -1832,8 +1832,8 @@ support, and MUST state which properties it omits.
 
 In this section, $c$ is a 32-byte commitment, and a receiver item is
 written `typecode | length | data` in hexadecimal. Each case is encoded as
-a Mainnet string, and the same case MUST give the same verdict on Testnet
-and Regtest.
+a Mainnet string. Each case also passes only if it gives the same verdict
+on Testnet and Regtest.
 
 ### addr-1: No PQ item in Revision 0 or in a UFVK
 
