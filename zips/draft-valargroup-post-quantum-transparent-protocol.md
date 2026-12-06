@@ -588,8 +588,8 @@ byte would be executed.
 
 The input script holds only the push bytes, as [Input script] requires.
 A later network upgrade can give an undefined byte a meaning without
-changing whether any existing coin can be spent, because no body that
-contains it in opcode position is valid.
+invalidating any spend that is valid today, because no valid body contains
+it in opcode position.
 
 ### Signature checks
 
@@ -1068,7 +1068,7 @@ adopts, so an opcode that does nothing today has no value as a soft-fork
 hook. A byte that is valid in a body today, executed or skipped, fixes its
 meaning for every body already committed to. A byte that invalidates a
 body wherever it appears can gain a meaning in a later upgrade without
-changing whether any coin can be spent. The table therefore holds only
+invalidating any spend that is valid today. The table therefore holds only
 what single-key bodies, thresholds, hash locks and timelocks need. It
 leaves out the no-ops, the reserved and unassigned bytes, `OP_RETURN`, the
 alternate stack, every copy opcode except `OP_DUP`, every hash except
@@ -1138,12 +1138,12 @@ hash each copy, once for every two operations.
 ZIP 248 leaves the input script out of the transaction identifier. Without
 minimal pushes, minimal numbers, the `OP_IF` rule and the requirement of
 exactly one final stack item equal to `0x01`, a third party could change an
-input script in ways that leave the spend valid. Every comparison and check
-pushes `0x01` for true, so a body that ends in one meets the last rule. A
-body that left a true argument as its result would otherwise accept every
-true spelling of that argument. In legacy script several of these are
-relay policy only. Here they are consensus rules, and there are no
-verification flags to choose.
+input script in ways that leave the spend valid. Every opcode that pushes a
+truth value pushes `0x01` for true, so a body that ends in one meets the
+last rule. A body that left a true argument as its result would otherwise
+accept every true spelling of that argument. In legacy script several of
+these are relay policy only. Here they are consensus rules, and there are
+no verification flags to choose.
 
 The signature digest does not depend on the hash type, so the hash type
 byte must be fixed. Otherwise anyone relaying a transaction could change
