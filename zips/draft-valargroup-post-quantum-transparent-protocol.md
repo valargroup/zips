@@ -764,6 +764,15 @@ framed by the typecode and length fields of ZIP 316, with no separate
 count. Consumers MUST reject an item with empty data, or with data whose
 length is not a multiple of 33.
 
+The item holds at most 65,536 entries ($N \leq 65536$), which is
+2,162,688 bytes of data, and no entry twice. Producers MUST NOT include
+more entries, or two equal entries, in the item. Consumers MUST reject an
+item with more than 65,536 entries, or with two entries whose 33 bytes are
+equal. Two entries with the same `commitment` and different `scheme` bytes
+are distinct. Consumers MUST NOT reject the item, or drop an entry,
+because they do not support the entry's scheme; such an entry keeps its
+index.
+
 A UIVK that contains this item MUST NOT contain a P2PKH (`0x00`), P2SH
 (`0x01`) or Sapling (`0x02`) item. It MAY also contain one Orchard incoming
 viewing key item (typecode `0x03`), items with other typecodes, and
@@ -787,10 +796,17 @@ When a Unified Address is derived from the UIVK at diversifier index $j$
   receivers it was given, and cannot derive further ones. When the holder
   of the keys exports an updated UIVK for the same account, it MUST keep
   every earlier entry at its index and append new entries at the end. On
-  reimport for the same account, a wallet MUST reject a UIVK whose list
-  changes an entry at an index it already knows, and SHOULD add any new
-  entries while continuing to watch the earlier ones. Reimporting the same
-  list changes nothing.
+  reimport for the same account, a wallet compares the reimported list
+  with the list it holds at every index the two share. If the reimported
+  list equals the held list or is a prefix of it, the reimport changes
+  nothing. If it holds every held entry at its index and more entries
+  after them, the wallet SHOULD add the new entries while continuing to
+  watch the earlier ones. If any shared index holds a different entry, the
+  wallet MUST reject the reimport. An equal entry $e_0$ can point a wallet
+  to a candidate account, but it does not show that both lists belong to
+  that account. A wallet MUST establish from its own account records that
+  a reimport is for the same account, and MUST NOT extend a list without
+  an authorized import.
 
 For example, let $A$, $B$ and $C$ be three distinct 33-byte entries. Two
 wallets that import the first export and then the second derive the same
@@ -807,6 +823,9 @@ Second export (N = 3):   04 | 63 | A | B | C
   index 1  ->  04 | 21 | B   (unchanged)
   index 2  ->  04 | 21 | C
 ```
+
+A wallet that then reimports the first export keeps all three entries,
+because that list is a prefix of the list it holds.
 
 UFVK semantics, including change receivers and the derivation of a UIVK
 from a UFVK, are left to a later proposal.
@@ -886,6 +905,12 @@ script of 15,763 bytes, which allows two checks, and counts 15,808 bytes or
   costs 53 logical actions, about 26 times a minimum-size legacy payment.
   The alternative is a discount for signature bytes, which would also
   change how many checks a block can hold.
+* **Unsupported scheme in a UIVK entry.** When derivation at index $j$
+  selects an entry $e_j$ whose scheme the Consumer does not support, this
+  ZIP does not yet say whether the Consumer derives the Unified Address,
+  skips the index, or reports an error. A sender can pay the receiver
+  without knowing its scheme, but the payment is invalid while the pair of
+  format 0 and that scheme is undefined.
 * **Block size.** The bound on `pq_in_count` below $2^{16}$ relies on the
   2,000,000-byte block size limit. A larger limit would need an explicit
   bound on the count.
@@ -1138,6 +1163,14 @@ watch-only wallet could produce further receivers. The holder of the keys
 therefore exports the receivers themselves, and a later export extends
 the list. Keeping earlier entries at their indices means two wallets that
 import the same exports agree on every address they derive.
+
+The list holds at most 65,536 entries, so its data is at most 2,162,688
+bytes. A UIVK with a full list then fits within the 4,194,368 bytes that
+ZIP 316 allows as input to F4Jumble, with about 2 MB left for its other
+items, and every wallet has the same limit. A repeated entry would give one receiver
+two indices, so a watch-only wallet could not tell which index a payment
+went to. A reimported list that is a prefix of the held list is an older
+export of it, so the wallet keeps the entries it already watches.
 
 # Deployment
 
