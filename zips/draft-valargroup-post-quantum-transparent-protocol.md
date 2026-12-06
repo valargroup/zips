@@ -815,9 +815,9 @@ implementations SHOULD follow unless they have reason not to.
   127,243 bytes: fifteen pushed signatures of 7,816 bytes and a pushed body
   of $\mathsf{MaxBodyBytes}$ bytes, which takes 10,003. Because the count is
   the smaller of the checking opcodes and the check budget, an input script
-  of at least 124,992 bytes, $16 \times \mathsf{SignatureBytes}$, counts 16
-  if its body has 16 or more checking opcodes, and is not standard even
-  with 15 signatures. A threshold of up to 15 signers is standard when its
+  of at least 124,992 bytes, $16 \times \mathsf{SignatureBytes}$, counts at
+  least 16 if its body has 16 or more checking opcodes, and is not standard
+  even with 15 signatures. A threshold of up to 15 signers is standard when its
   input script is shorter than 124,992 bytes.
 * The limit of 4,000 signature operations per standard transaction applies
   as it does today, with each PQ input counted as in
