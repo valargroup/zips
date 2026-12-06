@@ -440,7 +440,8 @@ The limit of 65,536 on `pq_in_count` in [Effecting data] keeps
 the legacy input index of ZIP 248 below $2^{16}$. Without these limits the
 bound would rest on the block size limit [^protocol-blockheader]. The
 smallest complete PQ input takes 45 bytes, so a block limit of 3,000,000
-bytes, above today's 2,000,000, would admit 65,537 PQ inputs. Validity at
+bytes, above today's 2,000,000, would admit more than 65,536 PQ inputs in
+one transaction. Validity at
 index 65,536 would then depend on whether the body checks a signature.
 
 ## Signed message
