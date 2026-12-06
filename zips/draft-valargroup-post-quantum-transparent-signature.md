@@ -349,17 +349,21 @@ $\mathsf{T}$ also differ in length. The digit hash shares its address with the
 first step of the first chain of the same one-time key, so only its label
 and length set it apart from $\mathsf{F}$.
 
-An HMAC call hashes its key, padded to 128 bytes, before its message. $I$
-and $D$ begin with different labels, and $P$ with the bytes 0, 0, 0, 20.
-$\mathsf{T}$, $P$ and every HMAC call are longer than $D$. Bytes 40 to 127
-are all zero in $\mathsf{T}$, all 0x36 or 0x5c in an HMAC call, and neither
-in $P$. For $I$ to share an input with $\mathsf{T}$ or an HMAC call, its
-bytes 60 to 79, which hold the root of the public key, would have to equal
-those fixed bytes, which needs a preimage of $\mathsf{T}$. The two HMAC
-messages under $\mathsf{SK.prf}$ start with $S$ and then differ in their
-labels. The seed derivation has a different key, and its message has the
-role byte, 0 or 1, at offset 20, where the other two have the first byte
-of a label.
+An HMAC call hashes its key, padded with zeros to 128 bytes, before its
+message. $I$ and $D$ begin with different labels, and $P$ with the bytes
+0, 0, 0, 20. $\mathsf{T}$, $P$ and every HMAC call are longer than $D$.
+Bytes 40 to 127 are all zero in $\mathsf{T}$, all 0x36 or 0x5c in an HMAC
+call, and neither in $P$. For $I$ to share an input with $\mathsf{T}$ or an
+HMAC call, its bytes 40 to 79, which hold $S$ and the root of the public
+key, would have to equal those fixed bytes. For a key generated as
+specified, $S$ is random and the root is an output of $\mathsf{T}$, so this
+has a chance below $2^{-160}$. The argument does not cover a public key
+that was not generated as specified, whose bytes anyone can choose. The two
+HMAC messages under $\mathsf{SK.prf}$ start with $S$ and then differ in
+their labels. The seed derivation's message has the role byte, 0 or 1, at
+offset 20, where the other two have the first byte of a label. This byte,
+not the key, separates the seed derivation from the other two calls: zero
+padding can give two different keys the same padded block.
 
 The randomizer comes before the message in $I$, so two messages whose hash
 states collide partway through do not stay collided under a new randomizer.
@@ -367,7 +371,9 @@ The public key enters $I$, so one message gets unrelated digests under
 different keys. The four zero bytes in $D$ are a digest-grinding counter
 fixed at zero, since this parameter set does no grinding (see "Motivation
 for each parameter").
-They make the input of $D$ exactly one $\mathsf{SHA512}$ block before padding.
+They bring the input of $D$ to 128 bytes, exactly one $\mathsf{SHA512}$
+block, so with padding $D$ takes two $\mathsf{SHA512}$ compressions for
+every message.
 
 $\mathsf{F}$ pads the public seed to one $\mathsf{SHA256}$ block, and $\mathsf{T}$ to one
 $\mathsf{SHA512}$ block, so a signer and a verifier compute the hash state after
@@ -655,10 +661,11 @@ each is sized to cost 160 bits:
 
 * **Output width (second-preimage resistance).** To forge, an attacker
   must find a new input that hashes to one of the values in a key's trees.
-  With 160-bit outputs, that takes about $2^{160}$ tries. Every hash input
-  starts with the key's public seed and the hash's own address, so one try
-  can only hit one target, however many targets exist [^HRS16]. FIPS 205
-  makes the same assumption about truncated SHA-2 [^FIPS205]. The best
+  With 160-bit outputs, that takes about $2^{160}$ tries. Every tree, chain
+  and digit hash input contains the key's public seed and the hash's own
+  address, so one try can only hit one target, however many targets exist
+  [^HRS16]. FIPS 205 makes the same assumption about truncated SHA-2
+  [^FIPS205]. The best
   published attacks on SHA-2 work only on reduced versions: 45 of
   SHA-256's 64 rounds and 50 of SHA-512's 80 [^KRS12].
 * **Internal state (DM-SPR).** SHA-2 reads a long input one block at a
