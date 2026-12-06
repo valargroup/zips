@@ -325,7 +325,7 @@ full validator MUST verify that the value pool delta for `bundleType = 0`
 equals the total value of the legacy and PQ coins that the transaction
 spends, minus the total value of its legacy and PQ outputs.
 
-The total value of the legacy and PQ outputs of a transaction MUST NOT
+The total value of the legacy and PQ outputs of a v7 transaction MUST NOT
 exceed $\mathsf{MAX\_MONEY}$. This total is a sum over the integers: an
 implementation MUST compute it with checked arithmetic and MUST NOT let it
 wrap. Each output value is at most $\mathsf{MAX\_MONEY}$, so adding the
