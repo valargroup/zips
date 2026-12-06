@@ -477,8 +477,10 @@ verification [^draft-bonsai].
 1. The input script MUST be at most $\mathsf{MaxInputScriptBytes}$ bytes.
    This counts the arguments, the body and all their push encodings,
    excluding the script's `compactSize` length prefix.
-2. The input script MUST consist only of push operations, and each MUST use
-   the shortest encoding for the item it pushes.
+2. The input script MUST consist only of push operations, each beginning
+   with one of the push bytes of [Opcode table]: `0x00` to `0x4d`, `0x4f`
+   and `0x51` to `0x60`. Each MUST use the shortest encoding for the item it
+   pushes.
 3. The input script MUST contain at least one push and at most 1,000
    pushes. The item pushed last is the body. The items pushed before it,
    in order, are the arguments.
@@ -490,32 +492,46 @@ verification [^draft-bonsai].
 ### Evaluation
 
 The body is executed as a script, with the arguments as the initial stack,
-the first argument at the bottom. Execution follows the rules for
-transparent scripts [^protocol] with the following changes. There are no
+the first argument at the bottom. A body may contain only the opcodes of
+[Opcode table]. Each has its meaning in transparent scripts [^protocol],
+except as this section and [Signature checks] specify. There are no
 optional verification flags.
 
-1. The PQ checking opcodes are defined, as specified in
-   [Signature checks]. Each counts as one operation towards the operation
-   limit, whether or not it is executed.
-2. A body that contains `OP_CHECKSIG`, `OP_CHECKSIGVERIFY`,
-   `OP_CHECKMULTISIG` or `OP_CHECKMULTISIGVERIFY` is invalid, whether or
-   not the opcode would be executed.
-3. `OP_CHECKLOCKTIMEVERIFY` is enforced [^bip-0065].
-4. Every push that the body executes MUST use the shortest encoding for
-   the item it pushes, and every item that an opcode reads as a number
-   MUST be minimally encoded.
-5. The item that `OP_IF` or `OP_NOTIF` consumes MUST be either empty or
-   the single byte `0x01`.
-6. When execution ends, the stack MUST hold exactly one item, and that
-   item MUST be true.
-7. The P2SH rules [^bip-0016] do not apply to the body. It is run once,
-   and nothing it leaves on the stack is run as a further script.
+Rules 1 to 4 depend on the body alone. They apply to every opcode in the
+body, whether or not it would be executed. Rules 5 to 11 apply as the body
+executes.
+
+1. Every byte in opcode position MUST be defined in [Opcode table]. The
+   bytes that a push carries are data, not opcodes.
+2. Every push MUST carry at most 520 bytes, MUST end within the body, and
+   MUST use the shortest encoding for the item it pushes.
+3. Every `OP_IF` and `OP_NOTIF` MUST have exactly one matching `OP_ENDIF`
+   and at most one matching `OP_ELSE`. An `OP_ELSE` or `OP_ENDIF` matches
+   the innermost preceding `OP_IF` or `OP_NOTIF` that no `OP_ENDIF` has
+   matched yet, and MUST have one to match.
+4. Every opcode that is not a push counts as one operation towards the
+   operation limit.
+5. The item that an executed `OP_IF` or `OP_NOTIF` consumes MUST be either
+   empty or the single byte `0x01`.
+6. Every item that an opcode reads as a number MUST be minimally encoded
+   and at most 4 bytes long, except that the item `OP_CHECKLOCKTIMEVERIFY`
+   reads MUST be minimally encoded and at most 5 bytes long, so that every
+   32-bit lock time fits. A result can be 5 bytes long.
+7. The item that an executed `OP_DUP` copies MUST be at most 520 bytes
+   long.
+8. `OP_CHECKLOCKTIMEVERIFY` is enforced [^bip-0065].
+9. The item that `OP_VERIFY` consumes MUST be true. An item is false if all
+   its bytes are zero, or if its last byte is `0x80` and all its other
+   bytes are zero. Every other item is true.
+10. When execution ends, the stack MUST hold exactly one item, and that
+    item MUST be the single byte `0x01`.
+11. The P2SH rules [^bip-0016] do not apply to the body. It is run once,
+    and nothing it leaves on the stack is run as a further script.
 
 The following limits apply:
 
 | Limit | Value |
 |-------|------:|
-| Item pushed by the body | 520 bytes |
 | Items on the main and alternate stacks together | 1,000 |
 | Bytes of the items on the main and alternate stacks together | $\mathsf{MaxStackBytes}$ |
 | Operations | 201 |
@@ -525,6 +541,55 @@ after each opcode. The arguments count towards both.
 
 In a legacy script, the bytes `0xba`, `0xbb` and `0xbc` remain undefined
 opcodes, which are invalid when executed.
+
+### Opcode table
+
+The table assigns each of the 256 byte values in opcode position in a body
+to a class: push, branch, operation, check, or undefined. It defines 118
+bytes. A body that contains one of the 138 undefined bytes in opcode
+position is invalid, under rule 1 of [Evaluation], whether or not that
+byte would be executed.
+
+| Byte | Opcodes | Class | Rule |
+|------|---------|-------|------|
+| `0x00` | `OP_0` | push | |
+| `0x01`–`0x4b` | push of 1 to 75 bytes | push | Not for the single bytes `0x01` to `0x10` and `0x81`, which `OP_1` to `OP_16` and `OP_1NEGATE` push |
+| `0x4c` | `OP_PUSHDATA1` | push | 76 to 255 bytes |
+| `0x4d` | `OP_PUSHDATA2` | push | 256 bytes or more, and at most 520 bytes in a body |
+| `0x4e` | `OP_PUSHDATA4` | undefined | |
+| `0x4f` | `OP_1NEGATE` | push | |
+| `0x50` | `OP_RESERVED` | undefined | |
+| `0x51`–`0x60` | `OP_1` to `OP_16` | push | |
+| `0x61`–`0x62` | `OP_NOP`, `OP_VER` | undefined | |
+| `0x63`–`0x64` | `OP_IF`, `OP_NOTIF` | branch | Rules 3 and 5 of [Evaluation] |
+| `0x65`–`0x66` | `OP_VERIF`, `OP_VERNOTIF` | undefined | |
+| `0x67`–`0x68` | `OP_ELSE`, `OP_ENDIF` | branch | Rule 3 of [Evaluation] |
+| `0x69` | `OP_VERIFY` | operation | Rule 9 of [Evaluation] |
+| `0x6a`–`0x74` | `OP_RETURN`, `OP_TOALTSTACK`, `OP_FROMALTSTACK`, `OP_2DROP`, `OP_2DUP`, `OP_3DUP`, `OP_2OVER`, `OP_2ROT`, `OP_2SWAP`, `OP_IFDUP`, `OP_DEPTH` | undefined | |
+| `0x75` | `OP_DROP` | operation | |
+| `0x76` | `OP_DUP` | operation | Rule 7 of [Evaluation] |
+| `0x77`–`0x7b` | `OP_NIP`, `OP_OVER`, `OP_PICK`, `OP_ROLL`, `OP_ROT` | undefined | |
+| `0x7c` | `OP_SWAP` | operation | |
+| `0x7d`–`0x81` | `OP_TUCK`, `OP_CAT`, `OP_SUBSTR`, `OP_LEFT`, `OP_RIGHT` | undefined | |
+| `0x82` | `OP_SIZE` | operation | |
+| `0x83`–`0x86` | `OP_INVERT`, `OP_AND`, `OP_OR`, `OP_XOR` | undefined | |
+| `0x87`–`0x88` | `OP_EQUAL`, `OP_EQUALVERIFY` | operation | |
+| `0x89`–`0x90` | `OP_RESERVED1`, `OP_RESERVED2`, `OP_1ADD`, `OP_1SUB`, `OP_2MUL`, `OP_2DIV`, `OP_NEGATE`, `OP_ABS` | undefined | |
+| `0x91`–`0x93` | `OP_NOT`, `OP_0NOTEQUAL`, `OP_ADD` | operation | Rule 6 of [Evaluation] |
+| `0x94`–`0x99` | `OP_SUB`, `OP_MUL`, `OP_DIV`, `OP_MOD`, `OP_LSHIFT`, `OP_RSHIFT` | undefined | |
+| `0x9a`–`0x9d` | `OP_BOOLAND`, `OP_BOOLOR`, `OP_NUMEQUAL`, `OP_NUMEQUALVERIFY` | operation | Rule 6 of [Evaluation] |
+| `0x9e`–`0xa7` | `OP_NUMNOTEQUAL`, `OP_LESSTHAN`, `OP_GREATERTHAN`, `OP_LESSTHANOREQUAL`, `OP_GREATERTHANOREQUAL`, `OP_MIN`, `OP_MAX`, `OP_WITHIN`, `OP_RIPEMD160`, `OP_SHA1` | undefined | |
+| `0xa8` | `OP_SHA256` | operation | |
+| `0xa9`–`0xb0` | `OP_HASH160`, `OP_HASH256`, `OP_CODESEPARATOR`, `OP_CHECKSIG`, `OP_CHECKSIGVERIFY`, `OP_CHECKMULTISIG`, `OP_CHECKMULTISIGVERIFY`, `OP_NOP1` | undefined | |
+| `0xb1` | `OP_CHECKLOCKTIMEVERIFY` | operation | Rules 6 and 8 of [Evaluation] |
+| `0xb2`–`0xb9` | `OP_NOP3` to `OP_NOP10` | undefined | |
+| `0xba`–`0xbc` | `OP_CHECKPQSIG`, `OP_CHECKPQSIGVERIFY`, `OP_CHECKPQSIGADD` | check | [Signature checks] |
+| `0xbd`–`0xff` | none | undefined | |
+
+The input script holds only the push bytes, as [Input script] requires.
+A later network upgrade can give an undefined byte a meaning without
+invalidating any spend that is valid today, because no valid body contains
+it in opcode position.
 
 ### Signature checks
 
@@ -537,7 +602,12 @@ on top:
 | `OP_CHECKPQSIGVERIFY` | `sig` `pk` | |
 | `OP_CHECKPQSIGADD` | `sig` `n` `pk` | `n'` |
 
-Each first evaluates the check of `sig` against `pk`:
+Each makes the spend invalid if the stack holds fewer items than it takes.
+`OP_CHECKPQSIGADD` reads `n` as a number, under rule 6 of [Evaluation],
+before it evaluates the check, so an `n` that breaks that rule makes the
+spend invalid before any signature is verified.
+
+Each evaluates the check of `sig` against `pk`:
 
 1. If `sig` is empty: the spend is invalid unless `pk` is exactly
    $\mathsf{PublicKeyBytes}$ bytes. Otherwise the check is false. No
@@ -563,8 +633,8 @@ Then:
   true, and an empty item if false.
 * `OP_CHECKPQSIGVERIFY` pushes nothing. The spend is invalid if the
   check is false.
-* `OP_CHECKPQSIGADD` reads `n` as a number of at most four bytes and
-  pushes $n + 1$ if the check is true, and $n$ if it is false.
+* `OP_CHECKPQSIGADD` pushes $n + 1$ if the check is true, and $n$ if it
+  is false. `n` can be negative, and the result can be 5 bytes long.
 
 ### Check budget
 
@@ -609,15 +679,24 @@ In addition:
 
 ## Signature operation count
 
-A PQ input contributes to the count of signature operations in a block.
-That count and its limit of 20,000 per block are inherited from Bitcoin
-and apply as they do today. The contribution of a PQ input is the smaller
-of:
+A block is invalid if its transactions count more than 20,000 signature
+operations in total. The count of a transaction is the legacy count of the
+`scriptSig` fields of its legacy inputs, the `scriptPubKey` fields of its
+legacy outputs and the redeem scripts of its legacy P2SH inputs, which this
+ZIP does not change, plus the contribution of each of its PQ inputs. The
+legacy count and the limit are inherited from Bitcoin; the Zcash Protocol
+Specification does not yet state them [^zips-issue-568]. The contribution
+of a PQ input is the smaller of:
 
 * the number of PQ checking opcodes in the body, counting every occurrence
   whether or not it would be executed, and not counting bytes inside
   pushed data; and
 * the check budget of the input, as in [Check budget].
+
+Counting stops at the first push that carries more than 520 bytes or runs
+past the end of the body. Such a body breaks rule 2 of [Evaluation]. A PQ
+input whose input script reveals no body that hashes to the commitment of
+the coin it spends contributes nothing; it breaks [Input script].
 
 A PQ output contributes nothing. The legacy counting procedure is not
 applied to a PQ input script or to a body.
@@ -864,9 +943,6 @@ script of 15,763 bytes, which allows two checks, and counts 15,808 bytes or
 * **Argument size.** $\mathsf{MaxArgumentBytes}$ is the size of one
   Bonsai signature and its hash type. A scheme with larger signatures
   would require a per-scheme limit.
-* **`OP_NOP1` to `OP_NOP10` in a body.** They are no-ops today, and this
-  specification and the reference implementation leave them so. Rejecting
-  them in a body would keep them available for later use.
 * **Coinbase PQ outputs.** Whether a coinbase transaction should be allowed
   to pay PQ outputs from activation.
 * **Fees.** At the conventional rate, spending one single-key PQ output
@@ -986,6 +1062,31 @@ stay general. A later scheme can reuse them under its own scheme number,
 including a composite scheme whose check requires signatures under more
 than one algorithm, without new opcodes or a rename.
 
+## A closed opcode table
+
+Zcash changes its consensus rules by network upgrade, which every node
+adopts, so an opcode that does nothing today has no value as a soft-fork
+hook. A byte that is valid in a body today, executed or skipped, fixes its
+meaning for every body already committed to. A byte that invalidates a
+body wherever it appears can gain a meaning in a later upgrade without
+invalidating any spend that is valid today. The table therefore holds only
+what single-key bodies, thresholds, hash locks and timelocks need. It
+leaves out the no-ops, the reserved and unassigned bytes, `OP_RETURN`, the
+alternate stack, every copy opcode except `OP_DUP`, every hash except
+`OP_SHA256`, the comparisons that would let a third party respell a
+threshold, and the legacy signature opcodes. A hash lock that pairs with
+an `OP_HASH160` lock on another chain can use `OP_SHA256` of the same
+preimage, since a spend of either lock reveals it.
+
+The rules that depend on the body alone hold in every branch, so a
+validator can check them before execution, and no byte string is valid
+only in a branch that is skipped. This includes the shortest push
+encoding, which legacy script requires only of an executed push.
+`OP_PUSHDATA4` is undefined because no push of at most 520 bytes has it as
+its shortest encoding. In legacy script each further `OP_ELSE` toggles the
+branch again. No body needs that, so a body has at most one `OP_ELSE` per
+`OP_IF` or `OP_NOTIF`.
+
 ## Bounding verification work
 
 The size of a signature limits how many fit in a block. That bounds
@@ -1025,18 +1126,25 @@ divided by the signature size: about 256 checks in 2,000,000 bytes, against
 about 253 in a block full of single-key spends. No separate block
 verification budget or weighted operation count is needed.
 
-Hashing by opcodes such as `OP_SHA256` is not covered by the budget. Its
-ratio of bytes hashed to bytes of input is the one legacy scripts with
-520-byte items already allow.
+Hashing by opcodes is not covered by the budget. `OP_SHA256` is the only
+hashing opcode, and `OP_DUP` copies at most 520 bytes, so a body hashes
+each argument longer than 520 bytes at most once, and every other item it
+hashes is at most 520 bytes long. Its ratio of bytes hashed to bytes of
+input is therefore the one legacy scripts with 520-byte items already
+allow. Without the copy limit, a body could copy a 7,813-byte argument and
+hash each copy, once for every two operations.
 
 ## Fixed evaluation rules
 
 ZIP 248 leaves the input script out of the transaction identifier. Without
 minimal pushes, minimal numbers, the `OP_IF` rule and the requirement of
-exactly one final stack item, a third party could change an input script in
-ways that leave the spend valid. In legacy script several of these are
-relay policy only. Here they are consensus rules, and there are no
-verification flags to choose.
+exactly one final stack item equal to `0x01`, a third party could change an
+input script in ways that leave the spend valid. Every opcode that pushes a
+truth value pushes `0x01` for true, so a body that ends in one meets the
+last rule. A body that left a true argument as its result would otherwise
+accept every true spelling of that argument. In legacy script several of
+these are relay policy only. Here they are consensus rules, and there are
+no verification flags to choose.
 
 The signature digest does not depend on the hash type, so the hash type
 byte must be fixed. Otherwise anyone relaying a transaction could change
@@ -1049,10 +1157,13 @@ Legacy script limits each pushed item to 520 bytes, which cannot carry a
 small without any rule saying so. PQ inputs lift it for arguments and
 replace what it provided with explicit limits.
 
-The limit on stack bytes is needed because a body can copy an item for one
-byte. With 1,000 items of at most 520 bytes, a stack stays under about
-520 KB. With 7,813-byte items the same count would allow about 7.8 MB, so
-the bytes are capped directly, at about 134 signature-sized items.
+A script can copy an item for one byte. With 1,000 items of at most
+520 bytes, a stack stays under about 520 KB; with 7,813-byte items the same
+count would allow about 7.8 MB. `OP_DUP` therefore copies at most
+520 bytes, so no opcode adds more than 520 bytes to the stack. A body's
+stack then holds at most the arguments, the body's own pushes and
+$201 \times 520$ bytes more, well below $\mathsf{MaxStackBytes}$. The limit
+on stack bytes remains as a bound for opcodes that a later upgrade adds.
 
 The 170 KiB input script limit bounds the data supplied by a spend,
 including arguments that never undergo signature verification. A pushed
@@ -1163,4 +1274,6 @@ review yet [^draft-bonsai]. Deployment of this ZIP depends on that review.
 [^bip-0342]: [BIP 342: Validation of Taproot Scripts](https://github.com/bitcoin/bips/blob/master/bip-0342.mediawiki)
 
 [^FIPS180]: [FIPS 180-4: Secure Hash Standard (SHS). National Institute of Standards and Technology, August 2015.](https://csrc.nist.gov/pubs/fips/180-4/upd1/final)
+
+[^zips-issue-568]: [zcash/zips issue #568: Document block transparent sigops limit consensus rule](https://github.com/zcash/zips/issues/568)
 
