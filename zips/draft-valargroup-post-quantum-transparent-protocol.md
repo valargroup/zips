@@ -452,8 +452,9 @@ where:
   the PQ coin being spent;
 * $\mathsf{len}$ is the length of $\mathsf{ctx}$ in bytes, as one byte.
 
-The network name is `main` on Mainnet, `test` on Testnet and `regtest` on
-Regtest. For format 0 and scheme 1:
+The network name is `main` on Mainnet, `regtest` on Regtest, and `test` on
+every other network, including Testnet and any other test network. For
+format 0 and scheme 1:
 
 | Network | $\mathsf{len} \,\|\, \mathsf{ctx}$ (hex) |
 |---------|------------------------------------------|
@@ -469,8 +470,18 @@ transaction or any other, are validated as they are today.
 
 The scheme of the PQ coin being spent selects the public key size, the
 signature size and the verification algorithm used below. For scheme 1
-these are $\mathsf{PublicKeyBytes}$, $\mathsf{SignatureBytes}$ and Bonsai
-verification [^draft-bonsai].
+these are $\mathsf{PublicKeyBytes}$, $\mathsf{SignatureBytes}$ and the
+procedure of the "Verification" section of the Bonsai draft
+[^draft-bonsai], with the parameters and labels of its "Parameters"
+section. A signature is valid under scheme 1 if and only if that procedure
+accepts it for the public key and the message.
+
+Release 0.2.0 of the Bonsai reference implementation publishes
+known-answer vectors for scheme 1 in `vectors/kat.json`, with SHA-256
+`2e25d12b57c56290b0c9c8a88384c3db97b86bbd2853327e009cec4de0b12a4f`
+[^bonsai-vectors]. The owners of this ZIP will regenerate these vectors,
+and update this reference, after the pre-freeze decisions on the Bonsai
+construction and key generation.
 
 ### Input script
 
@@ -830,25 +841,26 @@ This section is not normative.
 The Bonsai public key
 
 ```
-c7dafd90b356690c2fc2e5f89bbe5174172acde077a719deace0852d8a65eec1bbb72d4c40759d07
+c7dafd90b356690c2fc2e5f89bbe5174172acde0ab2ee600a4237de36afcdcfab6b33f5f97f850d8
 ```
 
-has the single-key body
+is the fixture key `vectors/pk.bin` of Bonsai release 0.2.0
+[^bonsai-vectors]. It has the single-key body
 
 ```
-28c7dafd90b356690c2fc2e5f89bbe5174172acde077a719deace0852d8a65eec1bbb72d4c40759d07ba
+28c7dafd90b356690c2fc2e5f89bbe5174172acde0ab2ee600a4237de36afcdcfab6b33f5f97f850d8ba
 ```
 
 and the commitment
 
 ```
-28e3c0184c4c19c99ba71f135629cc9be25f4ecd0dc8429265e1c6e6cb70012e
+9551db823d7dfe56e8efab8688fc847c53d3dab6c98106d153b850a0a4996fbf
 ```
 
 A PQ output paying 100 ZEC to it is the 42 bytes
 
 ```
-00e40b5402000000 00 01 28e3c0184c4c19c99ba71f135629cc9be25f4ecd0dc8429265e1c6e6cb70012e
+00e40b5402000000 00 01 9551db823d7dfe56e8efab8688fc847c53d3dab6c98106d153b850a0a4996fbf
 ```
 
 Spending it takes an input script of 7,859 bytes, which allows one check.
@@ -1146,7 +1158,9 @@ review yet [^draft-bonsai]. Deployment of this ZIP depends on that review.
 
 [^protocol-blockheader]: [Zcash Protocol Specification, Version 2026.8.0 [NU6.3]. Block Header Encoding and Consensus](protocol/protocol.pdf#blockheader)
 
-[^draft-bonsai]: Draft ZIP: Bonsai: A Post-Quantum Transparent Signature Scheme. TODO: link once published.
+[^draft-bonsai]: [Draft ZIP: Bonsai: A Post-Quantum Transparent Signature Scheme. valargroup/zips pull request 25, commit d7112ed.](https://github.com/valargroup/zips/blob/d7112ed769c033a5b920321cde1134de6e4cfd61/zips/draft-valargroup-post-quantum-transparent-signature.md)
+
+[^bonsai-vectors]: [Bonsai: test vectors of release 0.2.0. valargroup/bonsai repository, vectors/, commit 289d172.](https://github.com/valargroup/bonsai/tree/289d172e3041371f714cc1093eb1f9ab877ffcb4/vectors)
 
 [^zip-0248]: [ZIP 248: Extensible Transaction Format](zip-0248.rst)
 
