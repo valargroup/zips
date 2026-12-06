@@ -37,8 +37,8 @@ appear in all capitals.
 * **Regular profile**: the pruned signer, for hardware wallets and phones.
 * **High-volume profile**: the unpruned signer, for exchanges, mining pools
   and other very active servers.
-* **Public seed**: the first half of a public key. Every tree and chain
-  hash of the key takes it as input.
+* **Public seed**: the first half of a public key, derived from the key's
+  secret. Every tree, chain and digit hash of the key takes it as input.
 * **Lifetime**: the number of signatures after which a key's modeled FORS
   security falls below 160 bits. It differs per profile.
 * **Signing budget**: the number of signatures a key may make: 2²¹ for a
@@ -233,9 +233,8 @@ The labels are the following ASCII strings:
 |-------|-------|-------:|
 | $\mathsf{msgLabel}$ | `ZPQ-SHA2-160/FORS/v1` | 20 |
 | $\mathsf{dgstLabel}$ | `ZPQ-SHA2-160/DGST/v1` | 20 |
-| $\mathsf{digitLabel}$ | `ZPQ-SHA2-160/WOTS/v1` | 20 |
 | $\mathsf{siblingLabel}$ | `ZPQ-SHA2-160/pruned-node/v1` | 27 |
-| $\mathsf{keyLabel}$ | `ZPQ-SHA2-160/key/v1` | 19 |
+| $\mathsf{keyLabel}$ | `ZPQ-SHA2-160/key/v2` | 19 |
 
 A key has one of two modes, encoded as a byte: $\mathsf{mode} = 0$ for the
 regular profile and $\mathsf{mode} = 1$ for the high-volume profile.
@@ -248,17 +247,19 @@ within a key:
 $A = \mathsf{layer} \,\|\, \mathsf{be64}(\mathsf{tree}) \,\|\, \mathsf{type} \,\|\, \mathsf{be32}(w_1) \,\|\, \mathsf{be32}(w_2) \,\|\, \mathsf{be32}(w_3)$
 
 where $\mathsf{layer}$ and $\mathsf{type}$ are single bytes. This is the
-compressed address of FIPS 205 [^FIPS205], with the same type numbers:
+compressed address of FIPS 205 [^FIPS205], with the same type numbers for
+types 0 to 6. FIPS 205 has no type 7:
 
 | Type | Used for | $(w_1, w_2, w_3)$ |
 |-----:|----------|-------------------|
-| 0 | One-time chain step, and the digit hash | (leaf, chain, step) |
+| 0 | One-time chain step | (leaf, chain, step) |
 | 1 | Compressing one-time chain ends into a one-time public key | (leaf, 0, 0) |
 | 2 | Hypertree node | (0, height, index) |
 | 3 | FORS leaf or node | (hypertree leaf, height, index) |
 | 4 | Compressing FORS roots into a FORS public key | (hypertree leaf, 0, 0) |
 | 5 | One-time secret | (leaf, chain, 0) |
 | 6 | FORS secret | (hypertree leaf, 0, index) |
+| 7 | Digit hash of a one-time key | (leaf, 0, 0) |
 
 For types 3, 4 and 6, $\mathsf{layer}$ is 0, $\mathsf{tree}$ and "hypertree leaf"
 name the bottom-layer one-time key at the signature's position, and FORS
@@ -267,7 +268,8 @@ of tree $t$ has index $t \cdot 2^{a - j} + i$.
 
 ## Hash functions
 
-Let $S : \mathbb{B}^{\mathbb{Y}[20]}$ be the key's public seed.
+Let $S : \mathbb{B}^{\mathbb{Y}[20]}$ be the key's public seed, which key
+generation derives (see "Key generation").
 
 * $\mathsf{F}(A, X) = \mathsf{first20}(\mathsf{SHA256}(S \,\|\, \mathsf{zeros}(44) \,\|\, A \,\|\, X))$
   for $X : \mathbb{B}^{\mathbb{Y}[20]}$. Its input is 106 bytes.
@@ -309,10 +311,13 @@ the single tree 0.
 one-time key at a layer, tree and leaf, and a counter $c$ with
 $0 \leq c < 2^{32}$:
 
-$G = \mathsf{first20}(\mathsf{SHA256}(\mathsf{digitLabel} \,\|\, S \,\|\, A \,\|\, V \,\|\, \mathsf{be32}(c)))$
+$G = \mathsf{first20}(\mathsf{SHA256}(S \,\|\, \mathsf{zeros}(44) \,\|\, A \,\|\, V \,\|\, \mathsf{be32}(c)))$
 
-where $A$ has that layer and tree, type 0 and words (leaf, 0, 0). Its input
-is 86 bytes. $G$ is *valid* when its bit 0 is zero and its digits sum to
+where $A$ has that layer and tree, type 7 and words (leaf, 0, 0). This is
+the input of $\mathsf{F}(A, V)$ followed by $\mathsf{be32}(c)$. Its input is
+110 bytes: $S$ in bytes 0 to 19, zeros in bytes 20 to 63, $A$ in bytes 64
+to 85, $V$ in bytes 86 to 105 and $\mathsf{be32}(c)$ in bytes 106 to 109.
+$G$ is *valid* when its bit 0 is zero and its digits sum to
 $\sigma$. Its digits $m_0, \ldots, m_{52}$ are bits $[1, 160)$ read as 53
 three-bit integers, $m_i$ being bits $[1 + 3i, 4 + 3i)$.
 
@@ -334,20 +339,20 @@ No two hash calls can share an input. The calls are:
 | Call | Hash | Input, in order | Bytes |
 |------|------|-----------------|------:|
 | $\mathsf{F}$ | $\mathsf{SHA256}$ | $S$, 44 zero bytes, $A$, one value | 106 |
-| Digit hash | $\mathsf{SHA256}$ | $\mathsf{digitLabel}$, $S$, $A$, $V$, counter | 86 |
+| Digit hash | $\mathsf{SHA256}$ | $S$, 44 zero bytes, $A$, $V$, counter | 110 |
 | $\mathsf{T}$ | $\mathsf{SHA512}$ | $S$, 108 zero bytes, $A$, then 2, 18 or 53 values | 190, 510 or 1,210 |
 | $I$ | $\mathsf{SHA512}$ | $\mathsf{msgLabel}$, $R$, $\mathsf{PK}$, $M$ | 80 + length of $M$ |
 | $D$ | $\mathsf{SHA512}$ | $\mathsf{dgstLabel}$, $R$, $S$, $I$, 4 zero bytes | 128 |
-| Parameter block | $\mathsf{SHA512}$ | $P$ | 167 |
-| Secret seeds | HMAC keyed by $K_1$ and $K_2$ | $\mathsf{keyLabel}$, mode, role, $\mathsf{SHA512}(P)$ | 85 |
+| Parameter block | $\mathsf{SHA512}$ | $P$ | 143 |
+| Seeds | HMAC keyed by $K$ | $\mathsf{keyLabel}$, mode, role, $\mathsf{SHA512}(P)$ | 85 |
 | Randomizer | HMAC keyed by $\mathsf{SK.prf}$ | $S$, $\mathsf{msgLabel}$, $M$, counter | 44 + length of $M$ |
 | Derived sibling | HMAC keyed by $\mathsf{SK.prf}$ | $S$, $\mathsf{siblingLabel}$, $A$ | 69 |
 
-The two $\mathsf{SHA256}$ calls differ in length. Within $\mathsf{F}$, and within
-$\mathsf{T}$, the address differs in type or words, and the three uses of
-$\mathsf{T}$ also differ in length. The digit hash shares its address with the
-first step of the first chain of the same one-time key, so only its label
-and length set it apart from $\mathsf{F}$.
+The two $\mathsf{SHA256}$ calls differ in length: the digit hash takes 110
+bytes and $\mathsf{F}$ takes 106. The digit hash also has address type 7,
+which $\mathsf{F}$ never takes. Within $\mathsf{F}$, within the digit hash,
+and within $\mathsf{T}$, the address differs in type or words, and the
+three uses of $\mathsf{T}$ also differ in length.
 
 An HMAC call hashes its key, padded to 128 bytes, before its message. $I$
 and $D$ begin with different labels, and $P$ with the bytes 0, 0, 0, 20.
@@ -358,7 +363,7 @@ bytes 60 to 79, which hold the root of the public key, would have to equal
 those fixed bytes, which needs a preimage of $\mathsf{T}$. The two HMAC
 messages under $\mathsf{SK.prf}$ start with $S$ and then differ in their
 labels. The seed derivation has a different key, and its message has the
-role byte, 0 or 1, at offset 20, where the other two have the first byte
+role byte, 0, 1 or 2, at offset 20, where the other two have the first byte
 of a label.
 
 The randomizer comes before the message in $I$, so two messages whose hash
@@ -369,28 +374,34 @@ fixed at zero, since this parameter set does no grinding (see "Motivation
 for each parameter").
 They make the input of $D$ exactly one $\mathsf{SHA512}$ block before padding.
 
-$\mathsf{F}$ pads the public seed to one $\mathsf{SHA256}$ block, and $\mathsf{T}$ to one
-$\mathsf{SHA512}$ block, so a signer and a verifier compute the hash state after
-that block once per key.
+$\mathsf{F}$ and the digit hash pad the public seed to one $\mathsf{SHA256}$
+block, and $\mathsf{T}$ to one $\mathsf{SHA512}$ block, so a signer and a
+verifier compute the hash state after that block once per key. A digit
+hash then takes one $\mathsf{SHA256}$ compression.
 </details>
 
 ## Key generation
 
-Key generation takes two secret inputs $K_1, K_2 : \mathbb{B}^{\mathbb{Y}[20]}$,
-the public seed $S : \mathbb{B}^{\mathbb{Y}[20]}$ and a mode.
+Key generation takes a secret $K : \mathbb{B}^{\mathbb{Y}[40]}$ and a mode.
+It derives the secret seeds $\mathsf{SK.seed}$ and $\mathsf{SK.prf}$ and the
+public seed $S$ from them.
 
-$K_1$ and $K_2$ MUST be kept secret. Together they MUST be either chosen
-uniformly at random for each key, or derived from the wallet's secrets by a
-pseudorandom function under a derivation path used for no other key.
+$K$ MUST be kept secret. It MUST be either chosen uniformly at random for
+each key, or derived from the wallet's secrets by a pseudorandom function
+under a derivation path used for no other key.
 
-$S$ MUST be either chosen uniformly at random for each key, independently of
-every other key, or derived from the wallet's secrets by a pseudorandom
-function under a derivation path used for no other key. No party other than
-the key's owner may choose or influence it. A wallet MUST retain the mode
-with the secrets from which the key was generated, since the same inputs
-give a different key in the other mode.
+An implementation MUST compute $S$ as specified below. It MUST NOT take $S$
+as an input, from the key's owner or from any other party. A wallet MUST
+retain the mode with $K$, since the same $K$ gives a different key, with a
+different public seed, in the other mode.
 
-**Parameter block.** $P : \mathbb{B}^{\mathbb{Y}[167]}$ lists every value that
+$K$ and the mode are the whole input of key generation. To move a key to
+another signer, such as from a phone to a hardware wallet, a wallet
+transfers $K$ and the mode, and that signer derives the three seeds itself.
+A signer needs $K$ only to derive the three seeds, and SHOULD erase its copy
+of $K$ once it has done so.
+
+**Parameter block.** $P : \mathbb{B}^{\mathbb{Y}[143]}$ lists every value that
 decides which value a one-time key signs and which digits it reveals. Every
 integer is $\mathsf{be32}$, and every label is $\mathsf{be32}$ of its length followed
 by its bytes. Heights are listed bottom layer first.
@@ -415,29 +426,32 @@ by its bytes. Heights are listed bottom layer first.
 | 60 | 4 | Counter bytes | 4 |
 | 64 | 24 | Message label | $\mathsf{msgLabel}$ |
 | 88 | 24 | Digest label | $\mathsf{dgstLabel}$ |
-| 112 | 24 | Digit label | $\mathsf{digitLabel}$ |
-| 136 | 31 | Derived sibling label | $\mathsf{siblingLabel}$ |
+| 112 | 31 | Derived sibling label | $\mathsf{siblingLabel}$ |
 
 $\mathsf{SHA512}(P)$ is
-`37098baae7b6f8107f3a801069d7f031bb9a922adc615360d71fe2eda8d2835341992a48f998278f3dd3a5d804cc5c40aafa7497bf506830d8718fa76b875b2b`.
+`c7f23176d208ac9d2a8508fe13131dbd3841b7603e17a2324809cc38d875ce6f08b88fb95a56aeba58679ab2dded686a388fc59dcf545ece653a260aab6cb219`.
 
-**Secret seeds.** For $\mathsf{role} = 0$ and $\mathsf{role} = 1$:
+**Seeds.** For $\mathsf{role} = 0$, $1$ and $2$:
 
-$\mathsf{first20}(\mathsf{HMAC}(K_1 \,\|\, K_2,\ \mathsf{keyLabel} \,\|\, \mathsf{mode} \,\|\, \mathsf{role} \,\|\, \mathsf{SHA512}(P)))$
+$\mathsf{first20}(\mathsf{HMAC}(K,\ \mathsf{keyLabel} \,\|\, \mathsf{mode} \,\|\, \mathsf{role} \,\|\, \mathsf{SHA512}(P)))$
 
-where $\mathsf{mode}$ and $\mathsf{role}$ are single bytes. Role 0 gives
-$\mathsf{SK.seed}$ and role 1 gives $\mathsf{SK.prf}$, each of type
-$\mathbb{B}^{\mathbb{Y}[20]}$.
+where $\mathsf{mode}$ and $\mathsf{role}$ are single bytes. The HMAC key is
+the 40 bytes of $K$. The message is 85 bytes: $\mathsf{keyLabel}$ in bytes
+0 to 18, $\mathsf{mode}$ in byte 19, $\mathsf{role}$ in byte 20 and
+$\mathsf{SHA512}(P)$ in bytes 21 to 84. Role 0 gives the secret seed
+$\mathsf{SK.seed}$, role 1 the secret seed $\mathsf{SK.prf}$ and role 2 the
+public seed $S$, each of type $\mathbb{B}^{\mathbb{Y}[20]}$. No seed is an
+input to another, so $S$ depends on $K$, the mode and $P$ only.
 
-A change to any value in $P$ gives unrelated secret seeds from the same
-inputs. A change to the construction that $P$ does not describe, such as
-the hash functions, the address layout or how digits are read, MUST change
+A change to any value in $P$ gives unrelated seeds from the same inputs.
+A change to the construction that $P$ does not describe, such as the hash
+functions, the address layout or how digits are read, MUST change
 $\mathsf{keyLabel}$.
 
 <details>
 <summary>
 
-### Rationale for the secret seeds
+### Rationale for the seeds
 </summary>
 
 Several values in $P$, such as the digit sum and the live heights, change
@@ -446,13 +460,52 @@ retuned in one of them would make the same one-time keys sign different
 values or reveal different digits, which breaks a one-time key (see "Fixed
 digit sum"). With it, a retuned parameter set has different keys.
 
-Both secret inputs enter both secret seeds. Every one-time secret comes
-from $\mathsf{SK.seed}$, but a regular key's derived siblings come from
+All of $K$ enters every seed. Every one-time secret comes from
+$\mathsf{SK.seed}$, but a regular key's derived siblings come from
 $\mathsf{SK.prf}$ and enter the tree roots that the one-time keys of layers 1
-and 2 sign. If each seed came from one input alone, reusing $K_1$ with
-another $K_2$ would make those one-time keys sign two different roots.
-Here a change to either input gives unrelated seeds, and so a different
-key.
+and 2 sign. If each secret seed came from part of $K$ alone, reusing that
+part with another remainder would make those one-time keys sign two
+different roots. Here a change to any byte of $K$ gives unrelated seeds,
+and so a different key.
+
+$S$ begins the input of every tree, chain and digit hash, and the address
+in those inputs names a position within a key but not the key itself. Two
+keys with one $S$ would hash with the same functions, and anyone could link
+them. Deriving $S$ makes the rule that every key has its own unpredictable
+public seed a property of the construction: a party without $K$ can neither
+choose nor predict $S$, and the two modes of one $K$, or a retuned $P$, give
+different public seeds. The guarantee treats $K$ as trusted key material:
+it does not cover a party that supplies $K$, which then also controls $S$,
+or a hash collision. Version 1 of $\mathsf{keyLabel}$ took $S$ from the
+caller and gave the digit hash address type 0.
+
+$K$ is a single 40-byte input. Version 1 took two 20-byte inputs and used
+only their concatenation, which adds no entropy, and two inputs of one type
+can be swapped by mistake.
+</details>
+
+<details>
+<summary>
+
+### Key generation example
+</summary>
+
+For $K$ = `000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f2021222324252627`:
+
+| Value | Regular, $\mathsf{mode} = 0$ | High-volume, $\mathsf{mode} = 1$ |
+|-------|-------------------------------|-----------------------------------|
+| $\mathsf{SK.seed}$ | `eb29500b99067a6b0024a85aa10627b9b0d3ce76` | `34d45f30948d165ac6931473cec733dd2575aab9` |
+| $\mathsf{SK.prf}$ | `476cd862ad040d99d5a707ce9904ab62b655361e` | `aaa3c6552f0bd56a6742faf93721fc94feb1b72e` |
+| $S$ | `428c785c0bb62461e23c92b04ede5527aeb4f07e` | `0daebed94f40b39cec89f4de6b4195721e89c021` |
+| $\mathsf{PK.root}$ | `6dbb14ff9ab3545e111319c98452fa1b4c05f184` | `1963e55d844739312ccf93eeb65aed5457d8accf` |
+
+The regular key's signature of the empty message has position
+$J = 329083$. Its layer-0 one-time key is tree 1285, leaf 123, and signs the
+FORS public key $V$ = `0d6ed7f9d3f276496638b9b66a62a8a6df1ccb32`. The
+digit-hash address is $A$ = `000000000000000505070000007b0000000000000000`.
+Counter $c = 1083$ is the smallest that gives a valid digit hash:
+$G$ = `7dbafaec53dac9529e6e5bf4acbedb84f5a125df`, with bit 0 zero and digit
+sum 232.
 </details>
 
 **One-time keys.** The secret of chain $i$ of a one-time key is
@@ -655,8 +708,9 @@ each is sized to cost 160 bits:
 
 * **Output width (second-preimage resistance).** To forge, an attacker
   must find a new input that hashes to one of the values in a key's trees.
-  With 160-bit outputs, that takes about $2^{160}$ tries. Every hash input
-  starts with the key's public seed and the hash's own address, so one try
+  With 160-bit outputs, that takes about $2^{160}$ tries. Every tree, chain
+  and digit hash input starts with the key's public seed and contains the
+  hash's own address, so one try
   can only hit one target, however many targets exist [^HRS16]. FIPS 205
   makes the same assumption about truncated SHA-2 [^FIPS205]. The best
   published attacks on SHA-2 work only on reduced versions: 45 of
@@ -676,12 +730,9 @@ each is sized to cost 160 bits:
   for NIST category 5 lost about 40 bits through their internal state
   [^PKC22], which is why FIPS 205 also uses SHA-512 there [^FIPS205].
   SHA-256 remains in the chain steps, FORS leaves, secret derivation and
-  digit hash. For all but the digit hash, the input fits in one block
-  after the public seed's block, so the only internal state before the
-  output is fixed by the public seed, and the attacker cannot change it.
-  The digit hash's first block holds a label, the public seed, the address
-  and only the first two bytes of the signed value, so an attacker can
-  reach at most 2¹⁶ states there, too few to find a collision.
+  digit hash. Each of their inputs fits in one block after the public
+  seed's block, so the only internal state before the output is fixed by
+  the public seed, and the attacker cannot change it.
 * **Interleaved target subset resilience (ITSR) of the message digest.**
   Each signature reveals one leaf in each FORS tree at the position its
   digest selects. The attacker wins by finding a message whose digest
@@ -692,12 +743,13 @@ each is sized to cost 160 bits:
   lifetime, and lets it fall gradually after that (see "Measuring FORS
   reuse").
 
-The scheme is as strong as the weakest of these. Every tree and chain hash
-takes the key's public seed, and the digest takes the public key, so one
-hash call can aim at only one key. The per-key figure is therefore also
-roughly the chance that some key on the chain is forged, provided every
-key's public seed is its own and unpredictable and every key stays within
-its signing budget (see "Specification"). Secret values come from the
+The scheme is as strong as the weakest of these. Every tree, chain and
+digit hash takes the key's public seed, and the digest takes the public
+key, so one hash call can aim at only one key. The per-key figure is
+therefore also roughly the chance that some key on the chain is forged,
+provided no two keys share $K$, which gives every key its own unpredictable
+public seed (see "Key generation"), and every key stays within its signing
+budget (see "Specification"). Secret values come from the
 secret seeds through SHA-256 used as a pseudorandom function, and the
 secret seeds and randomizers through HMAC-SHA-512, so guessing them also
 costs 2¹⁶⁰.
@@ -763,7 +815,7 @@ from 8,536 to 11,200 bytes [^evidence-ledger-width-18x9].
 
 SHA-512 serves wherever security depends on DM-SPR (see "Security
 analysis"), and also for the message digest, the randomizer and the
-derivation of the secret seeds, the last two as HMAC-SHA-512. SHA-256
+derivation of the seeds, the last two as HMAC-SHA-512. SHA-256
 serves everywhere else. SLH-DSA makes the same split at its 192- and
 256-bit levels [^FIPS205]. We compared SHA-2 with the alternatives:
 
@@ -898,9 +950,9 @@ consequences:
   tries are cheap enough for the device to make itself.
 
 **Regular and high-volume keys are different keys.** Key generation hashes
-the profile into the secret seeds, and a regular key's root commits to
-derived nodes, so one seed gives a different public key in each profile. A
-wallet must record the profile with its seed in order to recover the key.
+the profile into all three seeds, so one $K$ gives a different public seed
+and a different root in each profile. A wallet must record the profile
+with $K$ in order to recover the key.
 Giving both profiles one key would require a regular signer to build the
 whole top tree, which is what pruning avoids. We accept this because the
 high-volume profile serves different products from the regular one.
