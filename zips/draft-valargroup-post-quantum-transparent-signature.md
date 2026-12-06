@@ -238,7 +238,10 @@ The labels are the following ASCII strings:
 | $\mathsf{keyLabel}$ | `ZPQ-SHA2-160/key/v1` | 19 |
 
 A key has one of two modes, encoded as a byte: $\mathsf{mode} = 0$ for the
-regular profile and $\mathsf{mode} = 1$ for the high-volume profile.
+regular profile and $\mathsf{mode} = 1$ for the high-volume profile. Key
+generation and signing MUST reject any other mode value. Verification does
+not take a mode: one procedure verifies the signatures of keys in either
+mode.
 
 ## Addresses
 
@@ -543,7 +546,9 @@ using that allocation or move to a new key.
 
 ## Verification
 
-Given a public key, a message $M$ and a signature, a verifier:
+A verifier MUST accept a signature if and only if the following procedure
+accepts it. Given a public key, a message $M$ and a signature, the
+procedure:
 
 1. Rejects unless the public key is exactly 40 bytes and the signature
    exactly 7,812 bytes, and splits the public key into $S$ and
@@ -1126,7 +1131,11 @@ adopt it because:
 
 # Reference implementation
 
-The Bonsai repository [^Bonsai-code] holds a Rust implementatin with reference test vectors.
+The Bonsai repository [^Bonsai-code] holds a Rust implementation with reference test vectors.
+Release 0.2.0 publishes its known-answer vectors in `vectors/kat.json`, with SHA-256
+`2e25d12b57c56290b0c9c8a88384c3db97b86bbd2853327e009cec4de0b12a4f`, and its fixture
+public key in `vectors/pk.bin`. The owners of this ZIP will regenerate these vectors, and
+update this pin, after the pre-freeze decisions on the construction and key generation.
 
 
 # References
@@ -1173,13 +1182,13 @@ The Bonsai repository [^Bonsai-code] holds a Rust implementatin with reference t
 
 [^BLINCS]: [BLINCS: stateless hash-based signatures on BLAKE3. Specification of BLINCS-48-X, draft 0.6.0. servil-software-factory/blincs repository, SPEC.md, commit b348a51.](https://github.com/servil-software-factory/blincs/blob/b348a51aa387896d6179d0b14c11d142db7a6a4b/SPEC.md)
 
-[^Bonsai-code]: [Bonsai: specification and reference implementation. valargroup/bonsai repository, commit 995e708.](https://github.com/valargroup/bonsai/tree/995e708f43a783520e0f7beb462ad314f01eabf3)
+[^Bonsai-code]: [Bonsai: specification and reference implementation. valargroup/bonsai repository, commit 289d172.](https://github.com/valargroup/bonsai/tree/289d172e3041371f714cc1093eb1f9ab877ffcb4)
 
 [^Bonsai-workbench]: [Bonsai workbench: layout search and timing model.](https://bonsai.zakura.com/lab/#search)
 
-[^Bonsai-security]: [Bonsai security notes: what is proven, signing lifetimes and unlucky keys. valargroup/bonsai repository, docs/security.md, commit 995e708.](https://github.com/valargroup/bonsai/blob/995e708f43a783520e0f7beb462ad314f01eabf3/docs/security.md)
+[^Bonsai-security]: [Bonsai security notes: what is proven, signing lifetimes and unlucky keys. valargroup/bonsai repository, docs/security.md, commit 289d172.](https://github.com/valargroup/bonsai/blob/289d172e3041371f714cc1093eb1f9ab877ffcb4/docs/security.md)
 
-[^Bonsai-measurements]: [Bonsai: measurements and vectors. valargroup/bonsai repository, docs/measurements.md, commit 995e708.](https://github.com/valargroup/bonsai/blob/995e708f43a783520e0f7beb462ad314f01eabf3/docs/measurements.md)
+[^Bonsai-measurements]: [Bonsai: measurements and vectors. valargroup/bonsai repository, docs/measurements.md, commit 289d172.](https://github.com/valargroup/bonsai/blob/289d172e3041371f714cc1093eb1f9ab877ffcb4/docs/measurements.md)
 
 [^evidence-bonsai-model]: [Bonsai model figures: lifetimes, security of real keys, Ledger timing model and verifier work. valargroup/sphincs-evidence repository, bonsai-model/, commit 1ff39bf.](https://github.com/valargroup/sphincs-evidence/tree/1ff39bf6527c42b4d593db7d86d516ac81a29a03/bonsai-model)
 
