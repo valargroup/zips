@@ -615,18 +615,35 @@ a Ledger Nano S Plus, an iPhone 16e and an x86-64 server without SHA-NI.
 
 | Parameter set | Hash bits | Bytes | Ledger signing | Mobile signing | Server signing | Verifier work |
 |---------------|----------:|------:|---------------:|---------------:|---------------:|--------------:|
-| Bonsai (regular / high-volume) | 160 | 7,812 | 13.1 s | 0.03 / 0.04 s | 0.14 s | 1× |
+| Bonsai (regular / high-volume), earlier builds | 160 | 7,812 | 13.1 s | 0.03 / 0.04 s | 0.14 s | 1× |
 | leanSPHINCS, SHA-256 in place of Keccak-256 | 128 | 7,740 | 76.0 s | 0.16 s | 0.51 s | 0.6× |
-| SHA2-128s | 128 | 7,856 | 332.4 s | 0.10 s | 0.97 s | 2.8× |
+| SHA2-128s | 128 | 7,856 | 332.4 s | 0.10 s | 0.97 s | 2.6× |
 | SHA2-192s | 192 | 16,224 | 651.9 s | 0.17 s | 1.7 s | 4.0× |
-| SHA2-128f | 128 | 17,088 | 16.7 s | 0.004 s | 0.05 s | 7.7× |
+| SHA2-128f | 128 | 17,088 | 16.7 s | 0.004 s | 0.05 s | 7.5× |
 | SHA2-192f | 192 | 35,664 | 29.6 s | 0.007 s | 0.08 s | 11.3× |
 
 Ledger and server signing are 90th percentiles, except the SLH-DSA sets on
 the Ledger, which signed once each [^evidence-site-benchmarks]
 [^evidence-bonsai-hardware-wallets] [^evidence-ledger-slh-dsa-sha2]
-[^evidence-ledger-hash-alternatives]. Verifier work is modeled
-[^evidence-bonsai-model].
+[^evidence-ledger-hash-alternatives]. Verifier work is modeled in hash
+blocks (see "Pricing bandwidth against verification")
+[^evidence-bonsai-model], with the hash functions that FIPS 205 assigns
+to each set: SHA-256 for every hash of the 128-bit sets, and SHA-512 for
+the hashes that build tree nodes and compress public keys in the 192-bit
+sets [^FIPS205]. The cited model prices those hashes of the 128-bit sets
+as SHA-512 blocks too, which gives 2.8× and 7.7×.
+
+Bonsai's timing figures come from earlier builds, and none of these builds
+produces the signatures specified here. The Ledger figure is the 90th
+percentile of 30 signatures on a Nano S Plus running a December 4, 2026
+build whose labels predate their v1 numbering. Those labels have the same
+lengths, but they derive different keys, so each message takes a different
+number of randomizer and counter trials. The server figure comes from the
+7,860-byte build, which appended a 48-byte binding of the public key and
+message to each signature. The mobile figures record no build. The Bonsai
+repository lists each measured build with its samples
+[^Bonsai-measurements]. Measurements of the specified construction on a
+Nano S Plus and on a server without SHA-NI are pending.
 
 The 128-bit sets and leanSPHINCS fall below our hash-width requirement
 (see "Why 160-bit internal hash values?"). At the 192-bit level, the
@@ -1065,9 +1082,13 @@ verifier work over signature size. Adapted to our 160-bit width at its
 | leanSPHINCS | 8,388 bytes | 34.3 s | 20.57 s |
 | leanSPHINCS, FORS instead of its WOTS forest | 9,908 bytes | 33.9 s | 18.89 s |
 
-All three rows use the earlier signer's assembly hashing. With the current
-plain-Rust hashing, Bonsai takes 11.10 s to set up and 13.08 s to
-sign at the 90th percentile; leanSPHINCS has not been rerun with it.
+All three rows use the earlier signer's assembly hashing, and the Bonsai
+row timed the 7,860-byte build, which appended a 48-byte binding of the
+public key and message to each signature. A later build with plain-Rust
+hashing took 11.10 s to set up and 13.08 s to sign at the 90th
+percentile. That build predates the v1 labels, so it signs with other keys
+than this draft specifies (see "Custom parameters"). leanSPHINCS has not
+been rerun with plain-Rust hashing.
 
 Even at equal width, leanSPHINCS is 7% larger and takes 69% longer to set
 up, although it signs somewhat faster. Its WOTS forest also relies on a
@@ -1080,8 +1101,9 @@ level.
 **SPHINCS-G.** Project Eleven's SPHINCS-G prepares signing positions in
 advance, and at signing time searches randomizers until the message hash
 lands on one of them [^SPHINCS-G]. On a Nano S Plus this cut signing to
-0.94 s at the median, whereas Bonsai's regular signer takes
-13.08 s at the 90th percentile with its current hashing [^evidence-ledger-sphincs-g].
+0.94 s at the median, whereas a build of Bonsai's regular signer from
+before the v1 labels took 13.08 s at the 90th percentile with plain-Rust
+hashing [^evidence-ledger-sphincs-g].
 We do not adopt it because:
 
 * **It keeps state.** Each prepared position must be used once and then
