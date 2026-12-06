@@ -118,7 +118,10 @@ The integration has three goals beyond carrying a larger signature:
 # Requirements
 
 * A recipient can receive transparent funds that only a Bonsai signature
-  can spend. No ECDSA signature, alone or in combination, can spend them.
+  can spend, by committing to a body that requires one, such as the
+  single-key body. No ECDSA signature, alone or in combination, can spend a
+  PQ coin. A body that checks no signature, such as the empty body or
+  `OP_1`, is valid and lets anyone spend the coin.
 * An output whose format and scheme no rules define is invalid in the
   transaction that creates it.
 * Software that does not implement this ZIP rejects any transaction that
@@ -680,8 +683,11 @@ would require a twenty-first check and is invalid.
 A wallet MUST NOT commit to a body that it cannot spend under
 [Spending a PQ output]. In particular a body containing a legacy
 signature-checking opcode, a public key of the wrong length, or a path
-that checks one signature twice cannot be spent, and no rule detects this
-when the output is created.
+that needs more than $\mathsf{MaxInputChecks}$ checks with a non-empty
+signature cannot be spent, and no rule detects this when the output is
+created. A path that checks one signature twice can be spent: the
+[Check budget] charges each check $\mathsf{SignatureBytes}$ bytes of
+input script, and those bytes need not be signatures.
 
 ## Unified Address receiver
 
@@ -807,8 +813,12 @@ implementations SHOULD follow unless they have reason not to.
 * A PQ input is standard only if its body runs at most 15 checks, counted
   as in [Signature operation count], and its input script is at most
   127,243 bytes: fifteen pushed signatures of 7,816 bytes and a pushed body
-  of $\mathsf{MaxBodyBytes}$ bytes, which takes 10,003. A threshold of up to
-  15 signers is therefore standard.
+  of $\mathsf{MaxBodyBytes}$ bytes, which takes 10,003. Because the count is
+  the smaller of the checking opcodes and the check budget, an input script
+  of at least 124,992 bytes, $16 \times \mathsf{SignatureBytes}$, counts at
+  least 16 if its body has 16 or more checking opcodes, and is not standard
+  even with 15 signatures. A threshold of up to 15 signers is standard when its
+  input script is shorter than 124,992 bytes.
 * The limit of 4,000 signature operations per standard transaction applies
   as it does today, with each PQ input counted as in
   [Signature operation count].
@@ -864,7 +874,9 @@ script of 15,763 bytes, which allows two checks, and counts 15,808 bytes or
 * **Argument size.** $\mathsf{MaxArgumentBytes}$ is the size of one
   Bonsai signature and its hash type. A scheme with larger signatures
   would require a per-scheme limit.
-* **`OP_NOP1` to `OP_NOP10` in a body.** They are no-ops today, and this
+* **`OP_NOP1` and `OP_NOP3` to `OP_NOP10` in a body.** `OP_NOP2` is
+  `OP_CHECKLOCKTIMEVERIFY`, which [Evaluation] enforces. The others are
+  no-ops today, and this
   specification and the reference implementation leave them so. Rejecting
   them in a body would keep them available for later use.
 * **Coinbase PQ outputs.** Whether a coinbase transaction should be allowed
@@ -875,7 +887,7 @@ script of 15,763 bytes, which allows two checks, and counts 15,808 bytes or
   change how many checks a block can hold.
 * **Revision 0 Unified Addresses.** Whether a Revision 0 Unified Address
   may carry typecode `0x04` beside an Orchard receiver. Revision 0 lists
-  its transparent typecodes by number (`0x00` and `0x01`). If the answer is
+  its shielded typecodes by number (`0x02` and `0x03`). If the answer is
   no, a Unified Address with this receiver is always a Revision 2 `tu`
   address. The reference implementation accepts such a Revision 0 address.
 * **Unknown items beside a PQ receiver.** Rejecting an unrecognized
@@ -999,11 +1011,13 @@ script does not guarantee:
 * A script can copy a stack item for one byte, so one supplied signature
   can be checked repeatedly.
 
-Under those rules and the 201-operation limit, one input could run 182
-checks. A per-input limit in relay policy does not help, since a block
+Under those rules and the 201-operation limit, one script could run 191
+checks, and a legacy input can run two such scripts: its `scriptSig` and
+the script of the coin it spends. A per-input limit in relay policy does
+not help, since a block
 producer may include any transaction that satisfies consensus.
 
-Three rules remove this:
+Four rules remove this:
 
 * `OP_CHECKPQSIGADD` replaces multisig, as `OP_CHECKSIGADD` does in
   BIP 342 [^bip-0342]. Each signature is paired with its key by position,
@@ -1013,8 +1027,9 @@ Three rules remove this:
   party from replacing an empty signature with other bytes that evaluate
   to false.
 * The check budget charges each check the size of a signature against the
-  input script. An honest check is paid for by its own signature. A copied
-  signature is a check with no bytes behind it.
+  input script. An honest check is paid for by its own signature. A check
+  of a copied signature must be paid for by other bytes of the input
+  script, so it costs as much input as a signature would.
 * Legacy consensus limits each `OP_CHECKMULTISIG` to twenty candidate
   keys. PQ bodies have no such opcode. The limit of twenty applies across
   the entire PQ input and counts only checks with non-empty signatures.
