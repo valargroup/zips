@@ -889,7 +889,10 @@ narrow one [^FIPS205]. The reasons for BLAKE2 are:
   study for post-quantum shielded spends, the signature is made outside
   the transaction's proof and verified inside it [^pqzcash-bonsai].
   Verifying a signature on a 32-byte message takes 654 BLAKE2s and 33
-  BLAKE2b compressions, the public seed's block included once for each. By
+  BLAKE2b compressions. The BLAKE2s count includes one seed block, 417
+  chain steps, 18 FORS leaves, 180 FORS parents, 32 XMSS parents and six
+  digit-hash blocks. BLAKE2b processes one seed block, three blocks for
+  the FORS roots, 27 for the chain ends and two for the message digest. By
   that study's cost per compression [^pqzcash-circuits], a BLAKE2s
   compression takes 12% less prover work than a SHA-256 compression, and a
   BLAKE2b compression 17% less than a SHA-512 one. BLAKE2s commits 6% more
@@ -905,9 +908,12 @@ narrow one [^FIPS205]. The reasons for BLAKE2 are:
   padding adds at least 9 bytes, and 71 bytes do not fit its 64-byte block.
   A verification hashes 212 tree nodes. Hashed with BLAKE2b, as this scheme
   first did, they made the count 442 BLAKE2s and 245 BLAKE2b compressions,
-  and moving them to BLAKE2s cuts the modeled prover work by 29%. On the
-  Ledger the move cut median signing time by a quarter, from 11.25 s to
-  8.38 s, and left key setup unchanged [^Bonsai-measurements]. A signature
+  and moving them to BLAKE2s cuts the modeled prover work for signature
+  hashing by 28.7%. This estimate excludes the rest of the proof.
+  On the Ledger Nano S Plus, median signing time fell from 11.253 s to
+  8.380 s and the 90th percentile from 12.111 s to 9.465 s, including USB
+  transfer and host cache work. Key setup time was unchanged
+  [^Bonsai-measurements]. A signature
   hashes 18 × 1,023 FORS nodes, and the device now hashes them with the
   hand-written BLAKE2s code it already used for the chain steps. Both
   figures compare complete signers on one device and the same ten
@@ -1395,7 +1401,10 @@ bandwidth against verification").
 # Reference implementation
 
 The Bonsai repository [^Bonsai-code] holds a Rust implementation, the
-`zpq-blake2-160` crate, with reference test vectors.
+`zpq-blake2-160` crate, with reference test vectors for both signing
+modes and an independent Python verifier. The earlier BLAKE2b parent
+vectors use a different parameter block. Their keys and signatures are
+incompatible with this draft despite the shared v1 labels [^Bonsai-measurements].
 
 # References
 
