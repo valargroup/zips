@@ -864,7 +864,9 @@ script of 15,763 bytes, which allows two checks, and counts 15,808 bytes or
 * **Argument size.** $\mathsf{MaxArgumentBytes}$ is the size of one
   Bonsai signature and its hash type. A scheme with larger signatures
   would require a per-scheme limit.
-* **`OP_NOP1` to `OP_NOP10` in a body.** They are no-ops today, and this
+* **`OP_NOP1` and `OP_NOP3` to `OP_NOP10` in a body.** `OP_NOP2` is
+  `OP_CHECKLOCKTIMEVERIFY`, which [Evaluation] enforces. The others are
+  no-ops today, and this
   specification and the reference implementation leave them so. Rejecting
   them in a body would keep them available for later use.
 * **Coinbase PQ outputs.** Whether a coinbase transaction should be allowed
@@ -875,7 +877,7 @@ script of 15,763 bytes, which allows two checks, and counts 15,808 bytes or
   change how many checks a block can hold.
 * **Revision 0 Unified Addresses.** Whether a Revision 0 Unified Address
   may carry typecode `0x04` beside an Orchard receiver. Revision 0 lists
-  its transparent typecodes by number (`0x00` and `0x01`). If the answer is
+  its shielded typecodes by number (`0x02` and `0x03`). If the answer is
   no, a Unified Address with this receiver is always a Revision 2 `tu`
   address. The reference implementation accepts such a Revision 0 address.
 * **Unknown items beside a PQ receiver.** Rejecting an unrecognized
