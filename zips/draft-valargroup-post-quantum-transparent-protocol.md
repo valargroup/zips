@@ -606,6 +606,19 @@ In addition:
   coinbase transactions MUST have no transparent outputs
   [^protocol-txnconsensus], PQ inputs count as transparent inputs and PQ
   outputs count as transparent outputs.
+* In § 7.1.2 'Transaction Consensus Rules' [^protocol-txnconsensus] as
+  amended by ZIP 248 [^zip-0248], the input-side condition
+  $\mathtt{tx\_in\_count} > 0$ is replaced by
+  $\mathtt{tx\_in\_count} + \mathtt{pq\_in\_count} > 0$, and the
+  output-side condition $\mathtt{tx\_out\_count} > 0$ is replaced by
+  $\mathtt{tx\_out\_count} + \mathtt{pq\_out\_count} > 0$. A transaction
+  whose only inputs are PQ inputs therefore satisfies the input-side rule,
+  and a transaction whose only outputs are PQ outputs satisfies the
+  output-side rule.
+* Unless this ZIP states otherwise, as [Digests] does, wherever ZIP 248 or
+  § 7.1.2 refers to the transparent inputs or the transparent outputs of a
+  v7 transaction without naming a field, the reference includes PQ inputs
+  and PQ outputs.
 
 ## Signature operation count
 
