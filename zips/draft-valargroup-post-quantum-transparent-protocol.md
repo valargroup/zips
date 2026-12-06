@@ -1011,8 +1011,10 @@ script does not guarantee:
 * A script can copy a stack item for one byte, so one supplied signature
   can be checked repeatedly.
 
-Under those rules and the 201-operation limit, one input could run 191
-checks. A per-input limit in relay policy does not help, since a block
+Under those rules and the 201-operation limit, one script could run 191
+checks, and a legacy input can run two such scripts: its `scriptSig` and
+the script of the coin it spends. A per-input limit in relay policy does
+not help, since a block
 producer may include any transaction that satisfies consensus.
 
 Four rules remove this:
