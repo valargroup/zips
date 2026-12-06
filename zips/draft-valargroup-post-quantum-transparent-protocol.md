@@ -269,6 +269,9 @@ The transparent effecting data becomes:
   effecting bundle MUST be omitted.
 * The `prevout_hash` and `prevout_index` of a PQ input MUST NOT be the null
   outpoint.
+* `tx_in_count` and `pq_in_count` MUST each be at most 65,536. For legacy
+  inputs this amends ZIP 248, which bounds `tx_in_count` only through the
+  block size limit.
 
 ### Authorizing data
 
@@ -432,9 +435,13 @@ value pool delta.
 The digest does not depend on a hash type. It commits to the whole
 transaction through the transaction identifier.
 
-The block size limit [^protocol-blockheader] bounds `pq_in_count` below
-$2^{16}$, as ZIP 248 notes for transparent inputs, since each PQ input
-occupies 40 bytes of effecting data.
+The limit of 65,536 on `pq_in_count` in [Effecting data] keeps
+`pq_input_index` below $2^{16}$, and the same limit on `tx_in_count` keeps
+the legacy input index of ZIP 248 below $2^{16}$. Without these limits the
+bound would rest on the block size limit [^protocol-blockheader]. The
+smallest complete PQ input takes 45 bytes, so a block limit of 3,000,000
+bytes, above today's 2,000,000, would admit 65,537 PQ inputs. Validity at
+index 65,536 would then depend on whether the body checks a signature.
 
 ## Signed message
 
@@ -595,6 +602,7 @@ invalid if any of the following holds.
 5. The value pool delta of its transparent bundle does not satisfy
    [Value pool delta].
 6. It is a coinbase transaction and has `pq_in_count` greater than zero.
+7. It has `tx_in_count` or `pq_in_count` greater than 65,536.
 
 In addition:
 
@@ -885,9 +893,6 @@ script of 15,763 bytes, which allows two checks, and counts 15,808 bytes or
   records this exception, or Consumers ignore unrecognized items for
   forward compatibility and reject only the recognized receivers listed in
   [Unified Address receiver].
-* **Block size.** The bound on `pq_in_count` below $2^{16}$ relies on the
-  2,000,000-byte block size limit. A larger limit would need an explicit
-  bound on the count.
 
 # Rationale
 
