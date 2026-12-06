@@ -657,9 +657,9 @@ the device, both ran in one benchmark and the result is given as a ratio.
 Those benchmarks used earlier builds, whose absolute times differ from the
 figures above.
 
-On a laptop, the reference implementation signs in 15 ms with a regular key
+On a laptop, the reference implementation signs in 16 ms with a regular key
 and 25 ms with a high-volume key at the median, sets up a high-volume key in
-0.25 s on all its cores, and verifies a signature in 64 µs on one
+about 0.3 s on all its cores, and verifies a signature in 63 µs on one
 [^laptop-timing].
 
 ## Security analysis
@@ -1211,8 +1211,8 @@ The requirement is an upper limit, and the search treats any time under it
 as free. The chosen layout is first for any signing limit up to about 13 s;
 between there and 15 s the search spends the added time on bytes. The digit
 sum is kept at 232 for the same reason. With 15 s to spend, the chosen
-layout would pass at a digit sum of 237 to 239, for about 2% less verifier
-work and a modelled signing time of 14.5 s or more.
+layout could raise it to 237, or 239 under the other fit, for about 2% less
+verifier work and a modelled signing time of 14.5 s or more.
 
 ## Alternatives considered
 
@@ -1359,9 +1359,9 @@ The Bonsai repository [^Bonsai-code] holds a Rust implementation, the
 
 [^Bonsai-measurements]: [Bonsai: measurements and vectors. valargroup/bonsai repository, docs/measurements.md, commit a0d7ec5.](https://github.com/valargroup/bonsai/blob/a0d7ec57a30cb14848a924ff50327aeedf23703f/docs/measurements.md)
 
-[^laptop-timing]: Measured for this draft on an Apple M4 Max laptop with the reference implementation at [commit a0d7ec5](https://github.com/valargroup/bonsai/tree/a0d7ec57a30cb14848a924ff50327aeedf23703f): 30 signatures with each profile, and 1,200 verifications on one core.
+[^laptop-timing]: [Bonsai on a laptop: key setup, signing and verification with the reference implementation on an Apple M4 Max, three runs of 30 signatures with each profile and 1,200 verifications on one core. valargroup/sphincs-evidence repository, bonsai-laptop-timing/, commit 96e04df.](https://github.com/valargroup/sphincs-evidence/tree/96e04df3f554662dd0037a0b263519c89360f2c1/bonsai-laptop-timing)
 
-[^search-rerun]: Run for this draft with the search in the Bonsai workbench. The Ledger limits were set to 15 s, and the Ledger costs were fitted to the BLAKE2 measurement in two ways: by scaling the earlier model's setup and signing costs to the measured times, and by fitting the cost of each signing phase to the ten measured signatures. Both fits give the ranking and the figures stated here; they pass 102,703 and 108,847 settings.
+[^search-rerun]: [Bonsai layout search with BLAKE2 costs: the search at 15 s limits, with the Ledger costs fitted to the BLAKE2 measurement in two ways. Both fits give the ranking and the figures stated here; they pass 102,703 and 108,847 settings. valargroup/sphincs-evidence repository, bonsai-search-blake2/, commit 96e04df.](https://github.com/valargroup/sphincs-evidence/tree/96e04df3f554662dd0037a0b263519c89360f2c1/bonsai-search-blake2)
 
 [^evidence-bonsai-model]: [Bonsai model figures: lifetimes, security of real keys, Ledger timing model and verifier work. valargroup/sphincs-evidence repository, bonsai-model/, commit 1ff39bf.](https://github.com/valargroup/sphincs-evidence/tree/1ff39bf6527c42b4d593db7d86d516ac81a29a03/bonsai-model)
 
