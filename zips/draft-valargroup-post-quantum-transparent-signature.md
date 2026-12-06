@@ -108,8 +108,9 @@ in under 15 seconds (see "Rationale").
   values?".
 * A signer keeps no state: a key restored from its seed on any number of
   devices signs safely.
-* A key keeps that security for at least 2²¹ signatures made by a hardware
-  wallet or phone, and at least 2²⁸ made by a server.
+* A key keeps that security, on average over keys, for at least 2²¹
+  signatures made by a hardware wallet or phone, and at least 2²⁸ made by a
+  server (see "Measuring FORS reuse").
 * On a Ledger Nano S Plus, key setup and 90% of signatures each take at most
   15 seconds, including transfer over USB.
 * A key generated on a phone can be imported into a hardware wallet.
@@ -987,6 +988,10 @@ more often dominate a forger's chance. In a simulation of 100,000 keys per
 row, the weakest 0.1% of keys hold 158.0 bits (regular) and 161.2 bits
 (high-volume) at the budget, and 155.0 and 157.8 bits at the lifetime.
 Past the lifetimes the keys converge on the average [^Bonsai-security].
+The 160-bit requirement at the signing budgets therefore holds on average
+over keys, not for every key: in simulations of 200,000 keys, between 0.24%
+and 0.30% of regular keys, and at most 3 in 100,000 high-volume keys, hold
+fewer than 160 bits at the budget.
 
 ## Parameter selection
 
