@@ -602,7 +602,8 @@ invalid if any of the following holds.
 5. The value pool delta of its transparent bundle does not satisfy
    [Value pool delta].
 6. It is a coinbase transaction and has `pq_in_count` greater than zero.
-7. It has `tx_in_count` or `pq_in_count` greater than 65,536.
+7. It is a v7 transaction and has `tx_in_count` or `pq_in_count` greater
+   than 65,536.
 
 In addition:
 
