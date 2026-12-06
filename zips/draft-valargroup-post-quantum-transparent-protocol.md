@@ -770,7 +770,7 @@ more entries, or two equal entries, in the item. Consumers MUST reject an
 item with more than 65,536 entries, or with two entries whose 33 bytes are
 equal. Two entries with the same `commitment` and different `scheme` bytes
 are distinct. Consumers MUST NOT reject the item, or drop an entry,
-because they do not support the entry's scheme; such an entry keeps its
+because they do not know the entry's scheme; such an entry keeps its
 index.
 
 A UIVK that contains this item MUST NOT contain a P2PKH (`0x00`), P2SH
@@ -787,7 +787,7 @@ When a Unified Address is derived from the UIVK at diversifier index $j$
 
 * **Index mapping.** The index $j$ is valid for this item if and only if
   $0 \leq j < N$. Derivation then selects $e_j$ as the PQ receiver, the
-  Item `04 | 21 | e_j`.
+  Item `04 | 21 | e_j`, whether or not the Consumer knows its scheme.
 * **List exhaustion.** An index $j \geq N$ is invalid for this item.
   Consumers MUST NOT derive a PQ receiver, or a Unified Address containing
   one, at such an index until the holder of the keys exports a UIVK whose
@@ -905,12 +905,6 @@ script of 15,763 bytes, which allows two checks, and counts 15,808 bytes or
   costs 53 logical actions, about 26 times a minimum-size legacy payment.
   The alternative is a discount for signature bytes, which would also
   change how many checks a block can hold.
-* **Unsupported scheme in a UIVK entry.** When derivation at index $j$
-  selects an entry $e_j$ whose scheme the Consumer does not support, this
-  ZIP does not yet say whether the Consumer derives the Unified Address,
-  skips the index, or reports an error. A sender can pay the receiver
-  without knowing its scheme, but the payment is invalid while the pair of
-  format 0 and that scheme is undefined.
 * **Block size.** The bound on `pq_in_count` below $2^{16}$ relies on the
   2,000,000-byte block size limit. A larger limit would need an explicit
   bound on the count.
@@ -1162,7 +1156,10 @@ it, so there is no counterpart of an extended public key from which a
 watch-only wallet could produce further receivers. The holder of the keys
 therefore exports the receivers themselves, and a later export extends
 the list. Keeping earlier entries at their indices means two wallets that
-import the same exports agree on every address they derive.
+import the same exports agree on every address they derive. Derivation
+copies an entry without reading its scheme. Two wallets therefore agree on
+the address at each index even when only one of them knows the entry's
+scheme.
 
 The list holds at most 65,536 entries, so its data is at most 2,162,688
 bytes. A UIVK with a full list then fits within the 4,194,368 bytes that
