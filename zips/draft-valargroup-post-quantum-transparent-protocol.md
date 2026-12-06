@@ -1167,10 +1167,11 @@ import the same exports agree on every address they derive.
 The list holds at most 65,536 entries, so its data is at most 2,162,688
 bytes. A UIVK with a full list then fits within the 4,194,368 bytes that
 ZIP 316 allows as input to F4Jumble, with about 2 MB left for its other
-items, and every wallet has the same limit. A repeated entry would give one receiver
-two indices, so a watch-only wallet could not tell which index a payment
-went to. A reimported list that is a prefix of the held list is an older
-export of it, so the wallet keeps the entries it already watches.
+items, and every wallet has the same limit. A repeated entry would give
+one receiver two indices, so a watch-only wallet could not tell which
+index a payment went to. A reimported list that is a prefix of the held
+list is an older export of it, so the wallet keeps the entries it already
+watches.
 
 # Deployment
 
