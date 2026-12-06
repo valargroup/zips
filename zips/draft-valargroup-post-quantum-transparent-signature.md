@@ -1113,7 +1113,8 @@ meet them, and among those picked by signature size and verifier work.
 The search was run with the SHA-2 functions of an earlier draft, for which
 limit 3 was set. The layout it chose was kept when the hash functions
 changed, and with BLAKE2 it meets the tighter requirement of this ZIP: 9.6 s
-and 12.1 s against 15 s (see "How the timings were taken").
+and 12.1 s against 15 s (see "How the timings were taken"). "The search
+with BLAKE2 costs" below repeats the search at that requirement.
 
 ### Pricing bandwidth against verification
 
@@ -1176,6 +1177,42 @@ The three sign within half a percent of each other in the timing model. The
 search runs in the Bonsai workbench [^Bonsai-workbench] from the same model
 that gives the figures above [^evidence-bonsai-model]. The implementation
 is published separately [^Bonsai-code].
+
+### The search with BLAKE2 costs
+
+We repeated the search with limit 3 set to this ZIP's requirement, 15 s for
+setup and 15 s for signing, and with the Ledger costs refitted so that the
+model reproduces the 9.6 s and 12.1 s measured for the chosen layout
+[^search-rerun]. The server costs were left as they were. About 100,000
+settings across more than 700 layouts pass, and the frontier now starts at
+7,612 bytes. The 2:1 rate no longer ranks the chosen layout first. It ranks
+this one first, again with 53 chains:
+
+| Bytes | Layers · FORS | Setting | Regular, 160 bits at | High-volume, 160 bits at | Verifier work | 2:1 cost against the chosen layout |
+|------:|---------------|---------|---------------------:|-------------------------:|--------------:|-----------------------------------:|
+| 7,612 | 16, 8, 9 · 17×10 | lower prune 0, 2 · grinding 1 · digit sum 231 | 2²¹·³ | 2²⁸·¹ | −1.6% | −3.34% |
+
+It adds a level to the hypertree, which lets FORS drop one tree, and its
+regular signer builds more one-time keys for each signature. The result is
+200 bytes smaller for about the same verifier work, and slower to sign: the
+model puts 90% of its signatures within 14.9 s, where the chosen layout
+measures 12.1 s.
+
+We keep the chosen layout. The timing model is fitted to one measured
+layout, so 0.1 s under the limit is not a margin: the smaller layout would
+have to be built and measured on the device before it could be relied on to
+meet the requirement, while the chosen layout meets it by 2.9 s, measured.
+Both of the smaller layout's budgets have less room, reaching 160 bits at
+2²¹·³ and 2²⁸·¹ signatures against 2²¹·⁵ and 2²⁸·⁸. And the exchange is a
+poor one for the person signing: 200 bytes is 2.6% of the signature, and
+2.8 s is 23% of the wait on every signature.
+
+The requirement is an upper limit, and the search treats any time under it
+as free. The chosen layout is first for any signing limit up to about 13 s;
+between there and 15 s the search spends the added time on bytes. The digit
+sum is kept at 232 for the same reason. With 15 s to spend, the chosen
+layout would pass at a digit sum of 237 to 239, for about 2% less verifier
+work and a modelled signing time of 14.5 s or more.
 
 ## Alternatives considered
 
@@ -1323,6 +1360,8 @@ The Bonsai repository [^Bonsai-code] holds a Rust implementation, the
 [^Bonsai-measurements]: [Bonsai: measurements and vectors. valargroup/bonsai repository, docs/measurements.md, commit a0d7ec5.](https://github.com/valargroup/bonsai/blob/a0d7ec57a30cb14848a924ff50327aeedf23703f/docs/measurements.md)
 
 [^laptop-timing]: Measured for this draft on an Apple M4 Max laptop with the reference implementation at [commit a0d7ec5](https://github.com/valargroup/bonsai/tree/a0d7ec57a30cb14848a924ff50327aeedf23703f): 30 signatures with each profile, and 1,200 verifications on one core.
+
+[^search-rerun]: Run for this draft with the search in the Bonsai workbench. The Ledger limits were set to 15 s, and the Ledger costs were fitted to the BLAKE2 measurement in two ways: by scaling the earlier model's setup and signing costs to the measured times, and by fitting the cost of each signing phase to the ten measured signatures. Both fits give the ranking and the figures stated here; they pass 102,703 and 108,847 settings.
 
 [^evidence-bonsai-model]: [Bonsai model figures: lifetimes, security of real keys, Ledger timing model and verifier work. valargroup/sphincs-evidence repository, bonsai-model/, commit 1ff39bf.](https://github.com/valargroup/sphincs-evidence/tree/1ff39bf6527c42b4d593db7d86d516ac81a29a03/bonsai-model)
 
