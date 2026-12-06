@@ -118,7 +118,10 @@ The integration has three goals beyond carrying a larger signature:
 # Requirements
 
 * A recipient can receive transparent funds that only a Bonsai signature
-  can spend. No ECDSA signature, alone or in combination, can spend them.
+  can spend, by committing to a body that requires one, such as the
+  single-key body. No ECDSA signature, alone or in combination, can spend a
+  PQ coin. A body that checks no signature, such as the empty body or
+  `OP_1`, is valid and lets anyone spend the coin.
 * An output whose format and scheme no rules define is invalid in the
   transaction that creates it.
 * Software that does not implement this ZIP rejects any transaction that
