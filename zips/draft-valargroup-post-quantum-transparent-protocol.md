@@ -34,8 +34,9 @@ described in the Zcash Protocol Specification [^protocol].
 * **Body**: the script that a PQ output commits to and that a spend of it
   reveals and runs. It is the counterpart of a P2SH redeem script.
 * **Commitment**: the hash of a body, as the output's format defines it.
-* **Format**: a byte in a PQ output that selects how the output is read and
-  spent: the commitment's hash and length, and the spend rules.
+* **Format**: a byte in a PQ output that selects how its commitment is
+  computed and the spend rules. Every format in variant 0 of the
+  transparent bundle has a 32-byte commitment.
 * **Scheme**: a byte in a PQ output that selects, within a format, which
   signature scheme its body's signature checks use.
 * **Input script**: the script in a PQ input's authorizing data. It pushes
@@ -180,7 +181,7 @@ checks that the body hashes to the commitment and runs it.
 | $\mathsf{PQFormat0}$ | 0 | The only defined format |
 | $\mathsf{PQSchemeBonsai}$ | 1 | Bonsai, the only scheme defined in format 0 |
 | $\mathsf{PQOutputBytes}$ | 42 | Size of an encoded PQ output |
-| $\mathsf{CommitmentBytes}$ | 32 | Size of a format 0 commitment |
+| $\mathsf{CommitmentBytes}$ | 32 | Size of a commitment |
 | $\mathsf{PublicKeyBytes}$ | 40 | Size of a Bonsai public key [^draft-bonsai] |
 | $\mathsf{SignatureBytes}$ | 7,812 | Size of a Bonsai signature [^draft-bonsai] |
 | $\mathsf{MaxInputChecks}$ | 20 | Most checks with a non-empty signature in one PQ input |
@@ -211,13 +212,20 @@ A PQ output is encoded as:
 
 The defined pairs are:
 
-| `format` | `scheme` | Signature scheme | `commitment` |
-|---------:|---------:|------------------|--------------|
-| 0 | 1 | Bonsai [^draft-bonsai] | $\mathsf{SHA256}(\mathsf{body})$ |
+| `format` | `scheme` | Signature scheme | `commitment` | Defined from |
+|---------:|---------:|------------------|--------------|--------------|
+| 0 | 1 | Bonsai [^draft-bonsai] | $\mathsf{SHA256}(\mathsf{body})$ | $\mathsf{PQActivationHeight}$ |
 
-Every other pair is undefined. A transaction that contains a PQ output
-with an undefined pair is invalid. A later ZIP may define further schemes
-in format 0, or further formats.
+A pair is defined at a height if the table lists it and the height is at
+least its "Defined from" height on the network. Every other pair is
+undefined at that height. Every PQ output is 42 bytes whatever its
+`format` and `scheme`, so an undefined pair does not make a transaction
+malformed: a parser MUST NOT reject a transaction because of the pair of
+a PQ output. The transaction is invalid under [Consensus rules] at a
+height where the pair is undefined. A later ZIP may define further schemes
+in format 0, or further formats, each from its own activation height. A
+format whose commitment is not 32 bytes needs a new variant of the
+transparent bundle.
 
 The `value` of a PQ output MUST be in the range $0$ to $\mathsf{MAX\_MONEY}$
 inclusive.
@@ -587,14 +595,17 @@ invalid if any of the following holds.
 
 1. It is in a block of height below $\mathsf{PQActivationHeight}$ and has
    `pq_in_count` or `pq_out_count` greater than zero.
-2. It contains a PQ output whose `format` and `scheme` are not a defined
-   pair, or whose `value` is out of range.
+2. It contains a PQ output whose `value` is out of range, or whose
+   `format` and `scheme` are not a pair defined at the height of the block
+   that contains the transaction.
 3. A legacy transparent input spends a PQ coin, or a PQ input spends a
    legacy coin.
 4. A PQ input does not satisfy [Spending a PQ output].
 5. The value pool delta of its transparent bundle does not satisfy
    [Value pool delta].
 6. It is a coinbase transaction and has `pq_in_count` greater than zero.
+7. A PQ input spends a PQ coin whose `format` and `scheme` are not a pair
+   defined at the height of the block that contains the transaction.
 
 In addition:
 
@@ -736,7 +747,8 @@ Here `21` (hexadecimal) is the length of the receiver data, and the sender
 supplies the value of the payment. The sender does not need to know the
 scheme: it builds the same output, with the same size and fee, for every
 scheme. If the pair of format 0 and the receiver's scheme is not defined
-at the height of the payment, the transaction is invalid under [PQ outputs]
+at the height of the block that contains the transaction, the transaction
+is invalid under [PQ outputs]
 and is rejected without loss of funds. A sender that does not implement
 this ZIP treats the receiver as an unknown Item, as ZIP 316 specifies, and
 pays the Orchard receiver if the address has one.
@@ -819,6 +831,8 @@ implementations SHOULD follow unless they have reason not to.
   to an output of 42 bytes.
 * A PQ input of an unmined transaction spends only a coin that is in the
   best chain, not the output of another unmined transaction.
+* A node checks whether the pairs of an unmined transaction's PQ outputs
+  and spent PQ coins are defined at the height of the next block.
 * When the next block is the first at $\mathsf{PQActivationHeight}$, the
   set of unmined transactions is cleared, so that the block is built only
   from transactions checked under the rules of this ZIP.
@@ -915,14 +929,25 @@ ECDSA outputs would need.
 
 ## Format and scheme
 
-The format says how to read and check the output: the commitment's hash
-and length, and the spend rules. The scheme says which signatures are
-valid under that format. They are separate because they change for
-different reasons. A new signature scheme does not need a new format, and
-a later change to the commitment, such as a 48-byte SHA-384 commitment, is
-one new format in which each scheme keeps its number. A single version
-number would need one new value per scheme for every such change. The
-second layer costs one byte per output.
+The format says how to check the output: how its commitment is computed,
+and the spend rules. The scheme says which signatures are valid under that
+format. They are separate because they change for different reasons. A
+new signature scheme does not need a new format, and a later change to how
+the 32-byte commitment is computed is one new format in which each scheme
+keeps its number. A commitment of another length, such as a 48-byte
+SHA-384 commitment, changes the size of every PQ output and needs a new
+variant of the transparent bundle. A single version number would need one
+new value per scheme for every such change. The second layer costs one
+byte per output.
+
+Every PQ output has the same 42-byte encoding, so a node decodes a
+transaction whose pair it does not know, and rejects it under the
+consensus rules at the height of its block. A later pair then activates at
+a height like any other consensus change, and a node that lacks it treats
+a block that uses the pair as invalid, not as malformed. The rule for
+spent coins rejects nothing that the rule for outputs did not reject when
+the coin was created, because a pair stays defined from its "Defined from"
+height on.
 
 The signing context names both bytes. Scheme numbers may be reused across
 formats, so a context naming only the scheme would let a signature made
@@ -961,7 +986,8 @@ preimage. Collisions matter when another party can influence the script
 before the address is agreed, as a dishonest participant in a multi-party
 setup could. The generic classical collision bound is about $2^{80}$ work
 for a 20-byte commitment and $2^{128}$ for SHA-256. SHA-384 would raise it
-to $2^{192}$ at 16 more bytes per output, and is left to a later format.
+to $2^{192}$ at 16 more bytes per output, and is left to a later bundle
+variant.
 
 ## Opcodes of their own
 
