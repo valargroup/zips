@@ -108,13 +108,14 @@ in under 15 seconds (see "Rationale").
   values?".
 * A signer keeps no state: a key restored from its seed on any number of
   devices signs safely.
-* A key keeps that security for at least 2²¹ signatures made by a hardware
-  wallet or phone, and at least 2²⁸ made by a server.
+* A key keeps that security, on average over keys, for at least 2²¹
+  signatures made by a hardware wallet or phone, and at least 2²⁸ made by a
+  server (see "Measuring FORS reuse").
 * On a Ledger Nano S Plus, key setup and 90% of signatures each take at most
   15 seconds, including transfer over USB.
 * A key generated on a phone can be imported into a hardware wallet.
-* A signature is under 8,500 bytes, and every valid signature costs the
-  verifier the same amount of hashing.
+* A signature is under 8,500 bytes, and every valid signature of a message
+  of a given length costs the verifier the same amount of hashing.
 
 # Non-Requirements
 
@@ -349,17 +350,21 @@ $\mathsf{T}$ also differ in length. The digit hash shares its address with the
 first step of the first chain of the same one-time key, so only its label
 and length set it apart from $\mathsf{F}$.
 
-An HMAC call hashes its key, padded to 128 bytes, before its message. $I$
-and $D$ begin with different labels, and $P$ with the bytes 0, 0, 0, 20.
-$\mathsf{T}$, $P$ and every HMAC call are longer than $D$. Bytes 40 to 127
-are all zero in $\mathsf{T}$, all 0x36 or 0x5c in an HMAC call, and neither
-in $P$. For $I$ to share an input with $\mathsf{T}$ or an HMAC call, its
-bytes 60 to 79, which hold the root of the public key, would have to equal
-those fixed bytes, which needs a preimage of $\mathsf{T}$. The two HMAC
-messages under $\mathsf{SK.prf}$ start with $S$ and then differ in their
-labels. The seed derivation has a different key, and its message has the
-role byte, 0 or 1, at offset 20, where the other two have the first byte
-of a label.
+An HMAC call hashes its key, padded with zeros to 128 bytes, before its
+message. $I$ and $D$ begin with different labels, and $P$ with the bytes
+0, 0, 0, 20. $\mathsf{T}$, $P$ and every HMAC call are longer than $D$.
+Bytes 40 to 127 are all zero in $\mathsf{T}$, all 0x36 or 0x5c in an HMAC
+call, and neither in $P$. For $I$ to share an input with $\mathsf{T}$ or an
+HMAC call, its bytes 40 to 79, which hold $S$ and the root of the public
+key, would have to equal those fixed bytes. For a key generated as
+specified, $S$ is random and the root is an output of $\mathsf{T}$, so this
+has a chance below $2^{-160}$. The argument does not cover a public key
+that was not generated as specified, whose bytes anyone can choose. The two
+HMAC messages under $\mathsf{SK.prf}$ start with $S$ and then differ in
+their labels. The seed derivation's message has the role byte, 0 or 1, at
+offset 20, where the other two have the first byte of a label. This byte,
+not the key, separates the seed derivation from the other two calls: zero
+padding can give two different keys the same padded block.
 
 The randomizer comes before the message in $I$, so two messages whose hash
 states collide partway through do not stay collided under a new randomizer.
@@ -367,7 +372,9 @@ The public key enters $I$, so one message gets unrelated digests under
 different keys. The four zero bytes in $D$ are a digest-grinding counter
 fixed at zero, since this parameter set does no grinding (see "Motivation
 for each parameter").
-They make the input of $D$ exactly one $\mathsf{SHA512}$ block before padding.
+They bring the input of $D$ to 128 bytes, exactly one $\mathsf{SHA512}$
+block, so with padding $D$ takes two $\mathsf{SHA512}$ compressions for
+every message.
 
 $\mathsf{F}$ pads the public seed to one $\mathsf{SHA256}$ block, and $\mathsf{T}$ to one
 $\mathsf{SHA512}$ block, so a signer and a verifier compute the hash state after
@@ -649,16 +656,19 @@ attacker assumed in "Why 160-bit internal hash values?".
 SPHINCS+ is proven unforgeable, including against quantum attackers, from
 a few properties of its hash functions and of the pseudorandom function
 that derives its secrets [^SPHINCS+] [^HK22]. No proof yet covers this
-construction as a whole; the design goal is that a forgery requires
-breaking one of the same properties. Three of them set the parameters, and
-each is sized to cost 160 bits:
+construction as a whole. The open machine-checked work in the Bonsai
+repository models an earlier 7,860-byte construction and does not prove
+unforgeability [^Bonsai-security]. The design
+goal is that a forgery requires breaking one of the same properties. Three
+of them set the parameters, and each is sized to cost 160 bits:
 
 * **Output width (second-preimage resistance).** To forge, an attacker
   must find a new input that hashes to one of the values in a key's trees.
-  With 160-bit outputs, that takes about $2^{160}$ tries. Every hash input
-  starts with the key's public seed and the hash's own address, so one try
-  can only hit one target, however many targets exist [^HRS16]. FIPS 205
-  makes the same assumption about truncated SHA-2 [^FIPS205]. The best
+  With 160-bit outputs, that takes about $2^{160}$ tries. Every tree, chain
+  and digit hash input contains the key's public seed and the hash's own
+  address, so one try can only hit one target, however many targets exist
+  [^HRS16]. FIPS 205 makes the same assumption about truncated SHA-2
+  [^FIPS205]. The best
   published attacks on SHA-2 work only on reduced versions: 45 of
   SHA-256's 64 rounds and 50 of SHA-512's 80 [^KRS12].
 * **Internal state (DM-SPR).** SHA-2 reads a long input one block at a
@@ -694,10 +704,15 @@ each is sized to cost 160 bits:
 
 The scheme is as strong as the weakest of these. Every tree and chain hash
 takes the key's public seed, and the digest takes the public key, so one
-hash call can aim at only one key. The per-key figure is therefore also
-roughly the chance that some key on the chain is forged, provided every
-key's public seed is its own and unpredictable and every key stays within
-its signing budget (see "Specification"). Secret values come from the
+hash call can aim at only one key, provided every key's public seed is its
+own and unpredictable. An attacker can still read every key's signatures
+from the chain and spend its whole effort on the key whose signing history
+leaves it weakest. Keys at the same signature count differ (see "Measuring
+FORS reuse"): at the regular signing budget, the weakest of 1,000 keys
+holds about 158 bits, and the weakest of 200,000 about 155 bits. The chance
+that some key on the chain is forged therefore follows the weakest key's
+figure, not the average, and only while every key stays within its signing
+budget (see "Specification"). Secret values come from the
 secret seeds through SHA-256 used as a pseudorandom function, and the
 secret seeds and randomizers through HMAC-SHA-512, so guessing them also
 costs 2¹⁶⁰.
@@ -727,7 +742,16 @@ evaluations in total. FIPS 205 rates its parameter sets with 16-byte hash
 values at NIST's category 1 [^FIPS205]. Bonsai's 20-byte values
 cost more to invert generically, but it claims no category: the
 construction, its pruning and its one-time-signature rules have not been
-analysed against the category definitions.
+analysed against the category definitions. Generic quantum search also
+applies to the property that weakens with use: a forger with no depth limit
+needs about the square root of the classical number of trials to find a
+digest that lands on revealed FORS leaves, so a key's FORS security against
+it is about half the bits in "Measuring FORS reuse". A regular key at 2²⁶
+signatures, 121.0 bits classically, then holds about 60.5. The same search
+can recover $\mathsf{SK.seed}$ from one revealed secret in about 2⁸⁰
+sequential evaluations, and $\mathsf{SK.seed}$ yields every one-time and
+FORS secret of the key. These are generic estimates, not costed quantum
+circuits.
 
 The construction departs from SLH-DSA in its fixed digit sum (see "Fixed
 digit sum") and in pruning (see "Hypertree pruning").
@@ -800,10 +824,13 @@ each layer is 76 bytes smaller, and the verifier hashes 140 times per
 layer instead of about 202, because a sum above the average leaves fewer
 steps to finish each chain.
 
-This construction is WOTS+C from SPHINCS+C [^SPHINCS+C], which proves it
-as secure as standard WOTS+. leanSPHINCS uses it as its one-time signature
-too. It was presented in NIST's standardization process but is not part of
-FIPS 205.
+This construction is WOTS+C from SPHINCS+C [^SPHINCS+C], whose proof shows
+WOTS+C as secure as standard WOTS+ in the instantiation that paper
+specifies. No published proof covers Bonsai's instantiation, in which the
+digit hash also requires a leading zero bit and shares its address with the
+first chain step of the same one-time key (see "Rationale for the hash
+inputs"). leanSPHINCS uses WOTS+C as its one-time signature too. It was
+presented in NIST's standardization process but is not part of FIPS 205.
 
 ## Signer profiles and per-key lifetime
 
@@ -887,7 +914,10 @@ consequences:
   "Specification"). A forger whose message lands outside the slice must
   authenticate a position under one of these nodes, which no one can
   compute from below. The one-time keys of the upper layers sign roots
-  that include them. No published proof covers this step.
+  that include them. No published proof covers this step. It assumes that
+  HMAC-SHA-512 is a pseudorandom function and that $\mathsf{T}$ is one-way
+  on a pseudorandom target, in addition to the second-preimage resistance
+  that SPHINCS+ assumes.
 * **The lifetime is shorter.** The key's own signatures fall on only 2²³
   positions, so its FORS instances are reused sooner: a regular key keeps
   160 bits to 2²¹·⁵ signatures, against 2²⁸·⁸ unpruned.
@@ -958,6 +988,10 @@ more often dominate a forger's chance. In a simulation of 100,000 keys per
 row, the weakest 0.1% of keys hold 158.0 bits (regular) and 161.2 bits
 (high-volume) at the budget, and 155.0 and 157.8 bits at the lifetime.
 Past the lifetimes the keys converge on the average [^Bonsai-security].
+The 160-bit requirement at the signing budgets therefore holds on average
+over keys, not for every key: in the same model, about 0.26% of regular
+keys and about 0.0025% of high-volume keys hold fewer than 160 bits at the
+budget.
 
 ## Parameter selection
 
@@ -1004,8 +1038,11 @@ smaller is worth up to 20% more verifier hashing. A layout's cost against
 another is its relative change in bytes plus half its relative change in
 verifier hashes; below zero, it is the better layout. Verifier work is
 counted in hash blocks, a SHA-512 block weighing 1.7 SHA-256 blocks. The
-chosen layout needs 849 such blocks, 4.0 times fewer than SHA2-192s
-[^evidence-bonsai-model].
+chosen layout's tree work needs 854 such blocks: 441 SHA-256 and 243
+SHA-512 compressions, each counted with its padding, once the public seed's
+blocks are prepared. A whole verification of a 52- or 55-byte message,
+with the message digest and the two seed blocks, needs 864. That is about
+four times fewer than SHA2-192s [^evidence-bonsai-model].
 
 Earlier measurements rejected Winternitz width 16 at this rate. On a
 previous four-layer layout, width 16 made signatures 11.8% smaller but
@@ -1040,9 +1077,9 @@ Its neighbours, all with 53 chains:
 
 | Bytes | Layers · FORS | Setting | Signing, 90th percentile (model) | Regular lifetime | High-volume lifetime | Verifier hashes | 2:1 cost against the chosen layout |
 |------:|---------------|---------|---------------------------------:|-----------------:|---------------------:|----------------:|-----------------------------------:|
-| 7,792 | 16, 7, 8 · 18×10 | lower prune 0, 1 · grinding 2 · digit sum 227 | 24.9 s | 2²¹·⁶ | 2²⁸·² | 863 | +0.53% |
-| **7,812 (chosen)** | 16, 8, 8 · 18×10 | lower prune 1, 1 · grinding 0 · digit sum 232 | 24.8 s | 2²¹·⁵ | 2²⁸·⁸ | 849 | |
-| 7,852 | 16, 8, 8 · 20×9 | lower prune 0, 1 · grinding 1 · digit sum 230 | 24.9 s | 2²¹·⁶ | 2²⁸·¹ | 859 | +1.08% |
+| 7,792 | 16, 7, 8 · 18×10 | lower prune 0, 1 · grinding 2 · digit sum 227 | 24.9 s | 2²¹·⁶ | 2²⁸·² | 867 | +0.52% |
+| **7,812 (chosen)** | 16, 8, 8 · 18×10 | lower prune 1, 1 · grinding 0 · digit sum 232 | 24.8 s | 2²¹·⁵ | 2²⁸·⁸ | 854 | |
+| 7,852 | 16, 8, 8 · 20×9 | lower prune 0, 1 · grinding 1 · digit sum 230 | 24.9 s | 2²¹·⁶ | 2²⁸·¹ | 862 | +0.98% |
 
 The search runs in the Bonsai workbench [^Bonsai-workbench] from the same
 model that gives the figures above [^evidence-bonsai-model]. The
@@ -1119,9 +1156,10 @@ adopt it because:
   spans six blocks. A collision in that chaining value therefore costs
   about 2¹²⁸, with no margin above its own target (see "Choice of SHA-2").
 * **Its verifier does about four times the hashing.** A verification takes
-  about 3,400 BLAKE3 compressions, against 849 hash blocks for
-  Bonsai. At our 2:1 rate, halving the signature does not pay for that
-  much extra hashing (see "Pricing bandwidth against verification").
+  about 3,400 BLAKE3 compressions, against 864 hash blocks for a Bonsai
+  verification of a 52-byte message. At our 2:1 rate, halving the
+  signature does not pay for that much extra hashing (see "Pricing
+  bandwidth against verification").
 
 
 # Reference implementation
