@@ -602,12 +602,13 @@ In addition:
   coinbase transaction is subject to the same maturity rule as a legacy
   coin created by one: it MUST NOT be spent by a transaction in a block
   fewer than 100 blocks after it [^protocol-txnconsensus].
-* For a coinbase transaction, the transparent outputs used in the total
+* For a v7 coinbase transaction, the transparent outputs used in the total
   output value definition in § 7.1.2 'Transaction Consensus Rules'
   [^protocol-txnconsensus] are the entries in `tx_out` and `pq_out` of its
-  transparent bundle. This amends "Coinbase accounting values" in ZIP 248
-  [^zip-0248], which names `tx_out` only, and gives the total that
-  [Value pool delta] uses.
+  transparent bundle, or the empty sequence if that bundle is absent. This
+  amends "Coinbase accounting values" in ZIP 248 [^zip-0248], which names
+  `tx_out` only. The total then covers the same outputs as
+  [Value pool delta].
 * The funding stream and lockbox disbursement rules
   [^protocol-fundingstreams] read only the legacy outputs among a coinbase
   transaction's transparent outputs. A PQ output has no `scriptPubKey`, so
