@@ -318,6 +318,11 @@ The rules that an outpoint must refer to an unspent coin, and that no coin
 is spent twice, apply to PQ inputs as they do to legacy inputs, over the
 one set of coins.
 
+An outpoint MUST NOT appear more than once among the `prevout_hash` and
+`prevout_index` fields of a v7 transaction's legacy and PQ inputs. This
+forbids a repeat within `tx_in_effecting`, a repeat within
+`pq_in_effecting`, and one outpoint in both.
+
 ### Value pool delta
 
 The value pool delta of the transparent bundle covers both kinds of coin. A
@@ -589,8 +594,8 @@ invalid if any of the following holds.
    `pq_in_count` or `pq_out_count` greater than zero.
 2. It contains a PQ output whose `format` and `scheme` are not a defined
    pair, or whose `value` is out of range.
-3. A legacy transparent input spends a PQ coin, or a PQ input spends a
-   legacy coin.
+3. A legacy transparent input spends a PQ coin, a PQ input spends a
+   legacy coin, or two of its legacy or PQ inputs name the same outpoint.
 4. A PQ input does not satisfy [Spending a PQ output].
 5. The value pool delta of its transparent bundle does not satisfy
    [Value pool delta].
