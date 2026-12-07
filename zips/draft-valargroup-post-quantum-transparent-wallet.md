@@ -114,19 +114,19 @@ signatures that weaken or break the key.
 
 * **Faults.** One wrong value in a FORS tree or a lower tree gives a
   signature that verifies, and the one-time key above it has then signed
-  two values [^zips-35]. With two digit sets a forger needs about $2^{61}$
-  trials at the median to break that one-time key, and a broken top-layer
-  key signs any message [^zips-35]. A published fault attack on SPHINCS
-  forges a signature for any message from one faulted signature, which
-  stays valid [^grafting-trees]. On a model signer that matches the
+  two values [^zips-35]. With two digit sets a forger needs about $2^{62}$
+  hash evaluations to break that one-time key [^draft-bonsai], and a broken
+  top-layer key signs any message [^zips-35]. A published fault attack on
+  SPHINCS forges a signature for any message from one faulted signature,
+  which stays valid [^grafting-trees]. On a model signer that matches the
   reference crate byte for byte, an audit recorded 1,948 harmful
   single-fault trials. Verification caught 1,094 of these trials, but under
   1% of them when each trial is weighted by its share of signing work
   [^bonsai-23].
 * **Counters.** A verifier does not check that a counter is the smallest
   qualifying one. Two signers of one key that choose different counters
-  break that key, even if each is consistent with itself [^zips-35]. After
-  eight digit sets of one one-time key, a forger needs about $2^{20}$
+  break that key, even if each is consistent with itself [^draft-bonsai].
+  After eight digit sets of one one-time key, a forger needs about $2^{20}$
   trials at the median [^zips-35].
 * **Budget.** Nothing in a signature shows how many signatures its key has
   made [^draft-bonsai]. A regular key holds 162.8 bits on average at its
@@ -260,8 +260,9 @@ one in exactly four ways:
    second value. A published fault attack on SPHINCS forges from one such
    signature [^grafting-trees].
 2. The signer releases a second qualifying counter for one one-time key.
-   Two digit sets leave a forger about $2^{61}$ trials at the median, and
-   eight leave about $2^{20}$ [^zips-35].
+   Two digit sets leave a forger about $2^{62}$ hash evaluations
+   [^draft-bonsai], and eight leave about $2^{20}$ trials at the median
+   [^zips-35].
 3. A signing path without the checks lets either of the first two out.
 4. A rollback, a clone or a restore loses part of the count, and the key
    exceeds its budget.
@@ -319,8 +320,8 @@ bytes, as ZIP 32 specifies [^zip-0032-seeds].
    index $\mathit{index} + 2^{31}$ with a 4-byte tag: the
    $\mathit{version}$, $\mathit{scheme}$, $\mathit{profile}$ and
    $\mathit{network}$ bytes, in that order.
-4. Take the first 60 bytes of the 64-byte result as $K_1$, $K_2$ and $S$,
-   20 bytes each, in that order. Discard the last 4 bytes.
+4. Take the first 60 bytes of the 64-byte result as $K$, 40 bytes, and
+   $S$, 20 bytes, in that order. Discard the last 4 bytes.
 
 | Field | Value |
 |-------|-------|
@@ -334,8 +335,8 @@ bytes, as ZIP 32 specifies [^zip-0032-seeds].
 | $\mathit{profile}$ | 0 for regular, 1 for high-volume |
 | $\mathit{network}$ | 0 for Mainnet, 1 for Testnet, 2 for Regtest |
 
-The wallet then generates the key from $K_1$, $K_2$, $S$ and the mode equal
-to the profile, as the signature ZIP specifies [^draft-bonsai].
+The wallet then generates the key from $K$, $S$ and the mode equal to the
+profile, as the signature ZIP specifies [^draft-bonsai].
 
 A wallet MUST refuse a seed shorter than 32 or longer than 252 bytes, an
 account or index of $2^{31}$ or more, and a tag byte that the table above
@@ -404,15 +405,15 @@ material. The release rule checks the key material against it before each
 signature (see "Checked release") [^zips-35].
 
 To move a key to another signer, such as from a phone to a device, a wallet
-transfers $K_1$, $K_2$, $S$ and the mode. The receiving signer generates
+transfers $K$, $S$ and the mode. The receiving signer generates
 the key itself, and the rules of this section apply to it.
 
-valargroup/zips#38 proposes that key generation take one 40-byte secret $K$
-and the mode, and derive $S$ itself [^zips-38]. Under that proposal, a
-wallet transfers $K$ and the mode. $K$ is then a key-generation input, and
-a signer MUST erase it once it no longer needs it, as "Secret material"
-requires. The derivation above would then need to define how it produces
-$K$, which is open (see "Open questions").
+valargroup/zips#38 proposes that key generation derive $S$ from $K$ and
+the mode instead of taking it as an input [^zips-38]. Under that proposal,
+a wallet transfers $K$ and the mode, and the derivation above would produce
+$K$ only (see "Open questions"). Either way, $K$ is a key-generation input,
+and a signer MUST erase it once it no longer needs it, as "Secret material"
+requires.
 
 ### Secret material
 
@@ -432,8 +433,9 @@ value, to a log, a debug interface or an error message.
 ### Rationale for erasure
 </summary>
 
-A keyed HMAC state computes the HMAC of any message, so it is as good as
-its key [^bonsai-28]. Erasing only the seeds therefore leaves the key in
+A keyed hash state, such as a BLAKE2b state that has absorbed its key,
+computes the keyed hash of any message, so it is as good as its key
+[^bonsai-28]. Erasing only the seeds therefore leaves the key in
 memory. Some copies stay out of an implementation's reach: the stack copies
 that a move or a return leaves, and the exit paths that a device SDK runs
 without the application's code [^bonsai-25] [^bonsai-28]. "Limits of
@@ -507,15 +509,20 @@ the signature. A signer that sends a signature in parts, such as a device
 that streams it over USB, MUST complete every check before it sends the
 first part.
 
-A signer that reads a value from a cache, such as a tree node kept between
-signatures or held by another device, MUST authenticate the value before
-its first use in a computation that a released byte depends on. The
+A signer need not rebuild a tree for every signature. It may keep the nodes
+of a tree it has built, in practice the top tree, in a cache, including one
+held by another device. Check 2 covers sibling nodes of the top tree taken
+from a cache: a wrong node on the signature's path gives a root other than
+$\mathsf{PK.root}$. A signer that reads any other value from a cache, such
+as a node of a lower tree or of a FORS tree, MUST authenticate the value
+before its first use in a computation that a released byte depends on. The
 authentication MUST use a key that only the signer holds, MUST bind the
 value to the public key and to the value's address, and MUST be issued only
 after two computations of the value agreed. A tree root that matches its
 authenticated value counts as the second computation of that root in
-check 1. Verification of a finished signature does not authenticate a node
-of a lower tree or of a FORS tree.
+check 1. Neither a check of the path to $\mathsf{PK.root}$ nor verification
+of the finished signature authenticates such a value, because a one-time
+key above signs whatever root the lower tree gives.
 
 These rules protect against a single fault: one wrong value, in an
 intermediate value, a register or a control decision, during one signing
@@ -1121,8 +1128,8 @@ hands out paid receivers again as unpaid.
   needs none.
 * A device MUST erase key material on every exit path that its own code
   controls (see "Secret material").
-* A device that imports a key MUST accept it as $K_1$, $K_2$, $S$ and the
-  mode, and MUST apply the rules of "Key generation" to it.
+* A device that imports a key MUST accept it as $K$, $S$ and the mode, and
+  MUST apply the rules of "Key generation" to it.
 
 A device that signs on its own is a signing copy of its own (see "Copies
 and restores").
@@ -1168,7 +1175,7 @@ retry whose reply fitted the transport [^keystone-44].
 | key-4 | Placeholder constants refuse Mainnet | pull request | |
 | key-5 | A public key is confirmed before export | pull request | |
 | key-6 | The profile survives restart and restore | pull request | |
-| key-7 | Secrets are erased and never printed | pull request, release device | zips#38 |
+| key-7 | Secrets are erased and never printed | pull request, release device | |
 | context-1 | The signed message matches the protocol framing | pull request | |
 | context-2 | A signer signs only its own network's spends | pull request | |
 | context-3 | One bad request in a batch stops the batch | pull request | |
@@ -1295,7 +1302,7 @@ that close it:
 
 * **Requirement:** "Derivation"; "Key generation".
 * **Property:** For each vector, the wallet's derivation gives the recorded
-  $K_1$, $K_2$ and $S$, and key generation gives the recorded public key.
+  $K$ and $S$, and key generation gives the recorded public key.
 * **Method:** Compute the vectors with an implementation written
   independently of the wallet's, from ZIP 32 and the signature ZIP. Cover
   both profiles on all three networks, and the largest account and index,
@@ -1309,21 +1316,21 @@ that close it:
 * **Construction:** A change of construction changes the parameter block or
   the key label of the signature ZIP, so every public key in the vectors
   changes [^draft-bonsai]. Under the proposal of valargroup/zips#38, the
-  vectors record one 40-byte $K$ instead of $K_1$, $K_2$ and $S$
-  [^zips-38].
+  vectors record no $S$, because key generation derives it [^zips-38].
 
 ### key-2: Every origin field separates keys; the window does not
 
 * **Requirement:** "Derivation".
 * **Property:** A change of exactly one of the seed, network, account,
-  scheme, profile, version and index changes $K_1$, $K_2$ and $S$. A change
+  scheme, profile, version and index changes $K$ and $S$. A change
   of the window changes no key.
 * **Method:** Generate random key origins. For each, change one field and
   derive again. Run the wallet's key pool with two values of the window
   over the same origins.
-* **Pass condition:** Each change gives three new 20-byte values. $S$
-  differs between the two profiles at one origin, and between the three
-  networks. Keys are equal under both values of the window.
+* **Pass condition:** Each change gives a new $K$, in both 20-byte halves,
+  and a new $S$. $S$ differs between the two profiles at one origin, and
+  between the three networks. Keys are equal under both values of the
+  window.
 * **Negative control:** Remove the network byte from the tag; Testnet and
   Regtest keys collide.
 * **Tier:** pull request.
@@ -1405,8 +1412,6 @@ that close it:
 * **Negative control:** Remove one erasure, such as that of a keyed hash
   state; the scan finds the value.
 * **Tier:** pull request for software; release device for device memory.
-* **Construction:** Under the proposal of valargroup/zips#38, the scan also
-  covers the 40-byte secret $K$ [^zips-38].
 
 ## Signing contexts properties
 
@@ -1557,8 +1562,8 @@ that close it:
   released signature passes the rescan.
 * **Negative control:** A signer without the check releases the
   second-counter signature, and the ordinary verifier accepts it. Two digit
-  sets for one one-time key leave a forger about $2^{61}$ trials at the
-  median [^zips-35].
+  sets for one one-time key leave a forger about $2^{62}$ hash evaluations
+  [^draft-bonsai].
 * **Tier:** pull request.
 * **Construction:** Fixed digit sum: layers 0, 1 and 2. Checksum at the top
   layer only: layers 0 and 1. Checksum at every layer: not applicable.
@@ -1598,18 +1603,19 @@ that close it:
 
 * **Requirement:** "Release rule" (cache); "Hardware devices and
   transport".
-* **Property:** A cached value that differs from the value two computations
-  agreed on never enters a computation that a released byte depends on, and
-  no value receives a tag before two computations agree on it.
+* **Property:** A cached value other than a top-tree node that differs from
+  the value two computations agreed on never enters a computation that a
+  released byte depends on, and no value receives a tag before two
+  computations agree on it. A wrong cached top-tree node releases no byte.
 * **Method:** For each cache, such as top-tree nodes, lower-tree roots,
   prepared states and caches held by another device, substitute a wrong
   value, a value of another key, a value of another address and a value
   with a forged tag. Substitute before the first use and between the two
   authentication points. Fault the computation of a value in one
   computation before it is tagged.
-* **Pass condition:** Each case fails authentication or the comparison, and
-  releases zero bytes. No tag certifies a value that only one computation
-  produced.
+* **Pass condition:** Each case fails authentication, the comparison or, for
+  a top-tree node, verification, and releases zero bytes. No tag certifies
+  a value that only one computation produced.
 * **Negative control:** A cache tagged after one computation certifies a
   wrong root until the next setup, as in a research device firmware
   [^bonsai-28].
@@ -2427,7 +2433,7 @@ on Testnet and Regtest.
 
 * **Requirement:** "Key generation" (transfer); "Hardware devices and
   transport".
-* **Property:** A key moved to a device as $K_1$, $K_2$, $S$ and the mode
+* **Property:** A key moved to a device as $K$, $S$ and the mode
   gives the same public key on the device as in the wallet, and a regular
   key made on a phone imports into a device.
 * **Method:** Transfer keys of both profiles. Compare the public keys.
@@ -2685,15 +2691,16 @@ Each run of a property records:
   every layer. The choice changes release-3, release-6, release-14,
   release-15, key-1, device-1, device-5 and device-8, as their Construction
   fields state.
-* **Key-generation input.** valargroup/zips#38 proposes one 40-byte secret
-  $K$ and a derived public seed [^zips-38]. If it is adopted, "Derivation"
-  must define how it produces $K$ from the seed, and key-1, key-7 and
-  device-4 change.
+* **Key-generation input.** valargroup/zips#38 proposes that key
+  generation derive the public seed from $K$ and the mode [^zips-38]. If it
+  is adopted, "Derivation" produces $K$ only, and key-1 and device-4
+  change.
 * **Budget numbers.** At $2^{21}$ signatures the average regular key holds
   162.8 bits, but the weakest 0.1% of regular keys hold 158.0 bits
-  [^draft-bonsai]. valargroup/zips#36 keeps $2^{21}$ and states the
-  security level as an average over keys [^zips-36]. The alternative lowers
-  the regular budget to $2^{20.5}$ [^wl-469]. Only the lower budget changes
+  [^draft-bonsai]. The signature ZIP keeps $2^{21}$ and states the security
+  level as an average over a key's signing histories [^draft-bonsai], and
+  valargroup/zips#36 adds the share of keys below 160 bits [^zips-36]. The
+  alternative lowers the regular budget to $2^{20.5}$ [^wl-469]. Only the lower budget changes
   the limits of "Counting", the copy share, budget-1 and budget-12. A copy
   share needs a budget that $\mathsf{MaxSignerCopies}$ divides, so a lower
   budget would be stated as such an integer.
@@ -2716,11 +2723,11 @@ Each run of a property records:
   The window $W = 10$ and the settlement depth of 1,000 blocks follow the
   reference wallet and await confirmation. A change to $W$ or to the depth
   changes settlement-1, settlement-3 and transaction-6.
-* **Hardware latency target.** The timing model predicts 21.2 s for regular
-  key setup and 24.8 s for signing at the 90th percentile on a Ledger Nano
-  S Plus [^zips-35]. That device measured 11.10 s and 13.08 s with an
-  earlier signer that does not follow the release rule, and the release
-  rule computes every signature twice [^zips-35].
+* **Hardware latency target.** A Ledger Nano S Plus sets up a regular key
+  in 9.6 s and signs in 12.1 s at the 90th percentile, with a signer that
+  computes each signature once [^draft-bonsai]. The release rule computes
+  every signature twice. Doubling gives about 19 s and 24 s, and no signer
+  that follows the rule has been measured on the device [^zips-35].
 * **Where the restated rules live.** This ZIP restates the release rule
   of valargroup/zips#35 and the address rules of valargroup/zips#42. Those
   rules could move into this ZIP, or stay in the signature and PQ
@@ -2779,11 +2786,11 @@ been merged.
 
 [^zips-35]: [valargroup/zips#35: Add a signer release rule and leave the hardware latency target open](https://github.com/valargroup/zips/pull/35)
 
-[^zips-36]: [valargroup/zips#36: Correct verifier work, hash-input and security claims in the signature ZIP](https://github.com/valargroup/zips/pull/36)
+[^zips-36]: [valargroup/zips#36: Qualify the proof, multi-key and quantum claims in the signature ZIP](https://github.com/valargroup/zips/pull/36)
 
 [^zips-37]: [valargroup/zips#37: Correct false claims and contradictions in the protocol ZIP](https://github.com/valargroup/zips/pull/37)
 
-[^zips-38]: [valargroup/zips#38: Derive the public seed in key generation, take one 40-byte secret and give the digit hash address type 7 (proposal)](https://github.com/valargroup/zips/pull/38)
+[^zips-38]: [valargroup/zips#38: Derive the public seed in key generation and give the digit hash address type 7 (proposal)](https://github.com/valargroup/zips/pull/38)
 
 [^zips-42]: [valargroup/zips#42: Apply the Revision 2 rules to the PQ receiver and bound the UIVK receiver list](https://github.com/valargroup/zips/pull/42)
 
