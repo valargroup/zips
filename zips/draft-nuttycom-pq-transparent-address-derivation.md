@@ -165,6 +165,10 @@ a window. Only settled payments determine where the window starts. A wallet
 restored from the seed then watches every key that the original wallet gave
 out.
 
+This ZIP also gives the rules by which a wallet finds payments to these
+receivers, counts their confirmations, spends them, and counts the
+signatures that each key makes.
+
 
 # Motivation
 
@@ -231,16 +235,24 @@ do not give:
 * A wallet restored from the seed watches every receiver that the original
   wallet gave out or paid change to.
 * A change of the window size or the settlement depth changes no key.
+* A wallet limits the signatures that it makes with each key, without
+  contact with any other copy of the key.
 
 
 # Non-requirements
 
 * Bodies other than the single-key body, such as threshold bodies for
   multisignature wallets.
-* The protocol by which a wallet finds payments to its receivers.
-* Accounting for the signing budget of a Bonsai key. The draft ZIP
-  "Post-Quantum Transparent Wallets: Rules and Conformance Properties"
-  [^draft-pq-wallet] covers it.
+* The protocol between a wallet and the server that it uses to find
+  payments.
+* The encoding of a signing request, and the transport between a wallet
+  and a separate signing device.
+* A signing count that several copies of a key share. A wallet that needs
+  more than $\mathsf{CopyShare}$ signatures from one copy of a key needs
+  such a count.
+* Conformance tests. The draft ZIP "Post-Quantum Transparent Wallets:
+  Rules and Conformance Properties" [^draft-pq-wallet] gives conformance
+  properties for wallets.
 * Keys that do not come from a wallet seed, such as imported keys.
 
 
@@ -258,6 +270,7 @@ leaves Draft status.
 | $\mathsf{SettlementDepth}$ | 100 blocks. Provisional. |
 | $W_\mathsf{external}$ | 10. Provisional. |
 | $W_\mathsf{internal}$ | 5. Provisional. |
+| $\mathsf{CopyShare}$ | $2^{17}$ signatures for a key in the regular mode, and $2^{24}$ for a key in the high-volume mode. Provisional. |
 
 ## Key origin
 
@@ -451,10 +464,94 @@ A wallet MUST store the record of each reserved key index before it gives a
 signing request for the transaction to a signer. The record MUST survive a
 restart of the wallet.
 
+## Finding payments
+
+A PQ output pays a receiver if the output has format 0, and the `scheme`
+and `commitment` of the output equal those of the receiver
+[^draft-pq-protocol].
+
+A full wallet MUST NOT issue an external key index while the server that
+it uses to find payments does not report payments to PQ receivers.
+
+A wallet MUST NOT state the balance of the PQ outputs of an account unless
+it has looked for payments to every receiver that it watches for that
+account, and every such search reached the same block. Until then the
+balance is unknown. The wallet MUST NOT show an unknown balance as zero.
+
+## Counting confirmations
+
+A wallet MUST count confirmations only over blocks that it has scanned.
+Each of those blocks above the first MUST name the block below it as its
+parent. A wallet MUST NOT treat a payment as settled because of a chain
+tip height or a number of confirmations that a server states.
+
+After a chain reorganization, a wallet MUST count the confirmations of
+each transaction again over the new block chain.
+
+## Spending
+
+A wallet spends a PQ output of a key derived under this ZIP with the input
+script that the draft ZIP "Post-Quantum Transparent Protocol" gives for a
+single-key body. The conventional fee counts each such input as 53 logical
+actions [^draft-pq-protocol].
+
+A wallet MUST NOT pay the change of a transaction that spends a PQ output
+to a P2PKH or P2SH address.
+
+A wallet MUST NOT issue an external key index on a network, and MUST NOT
+create a transaction with a PQ input or a PQ output for that network,
+before the draft ZIP "Post-Quantum Transparent Protocol" is active there.
+
+A full wallet MUST verify every PQ signature of a transaction, under the
+public key of the signature's key, before it sends the transaction to any
+other party.
+
+## Signer checks
+
+A signer MUST do all of the following before it makes the first signature
+for a signing request:
+
+1. For each PQ input that it is asked to sign, derive the receiver from
+   the key origin that the signing request gives for the input. Refuse the
+   request unless the output that the input spends has format 0 and the
+   scheme and commitment of that receiver.
+2. Compute the signature digest of each such input from the transaction.
+   A signer MUST NOT sign a digest that the signing request supplies.
+3. Build the signing context of each signed message from the network that
+   the signer is configured for [^draft-pq-protocol]. Refuse a key origin
+   that names another network.
+
+## Signing budget
+
+Each spend of a PQ output uses one signature of the key of that output.
+The signing budget of a key covers the signatures of every copy of the key
+[^draft-bonsai]. A *copy* of a key is one full wallet that can sign with
+the key, together with the signing counts that it has stored.
+
+A full wallet MUST keep a signing count for each key, under the following
+rules:
+
+1. The wallet MUST add one to the count of a key, in storage that survives
+   a restart, before its signer starts to compute a signature with that
+   key.
+2. The wallet MUST NOT lower a count. The count stays when a signature
+   fails, when the user cancels the transaction, when a broadcast fails,
+   and when the transaction is never mined.
+3. The wallet MUST store each signature with its key and its message
+   before it uses the signature. When the wallet needs a signature for the
+   same key and message again, it MUST use the stored signature, and MUST
+   NOT add to the count. A different message needs a new signature.
+4. The wallet MUST NOT sign with a key whose count has reached
+   $\mathsf{CopyShare}$ for the mode of the key.
+5. A wallet that does not have the stored counts of an account, such as a
+   wallet restored from the seed, starts each count at zero. It is a new
+   copy.
+
 ## Test vectors
 
 Test vectors will be added once $\mathsf{ContextString}$ and
-$\mathsf{ZipNumber}$ are fixed.
+$\mathsf{ZipNumber}$ are fixed. The vectors of the reference implementation
+use its own derivation, and do not apply to this ZIP.
 
 
 # Rationale
@@ -498,10 +595,10 @@ test networks. Testnet and Regtest share coin type 1, so one seed gives the
 same PQ keys on both networks. ZIP 32 keys and BIP 44 keys of one seed are
 also the same on Testnet and Regtest. Neither network holds value, so the
 shared keys put no funds at risk. A signature does not carry over from one
-network to the other unless the two networks use the same consensus branch
-ID, because the transaction digest that a signature covers includes that
-ID. A wallet therefore needs no network-specific value beyond the coin
-type, and a local test network needs no value of its own.
+network to the other, because the message that a signature covers names
+the network [^draft-pq-protocol]. A wallet therefore needs no
+network-specific value beyond the coin type, and a local test network
+needs no value of its own.
 
 The path and the tag follow the closed draft valargroup/zips#27
 [^zips-27], with three changes: a scope level, and neither a version byte
@@ -682,6 +779,76 @@ receiver. Under ZIP 315, a wallet obtains its user's consent before it
 reveals such information [^zip-0315].
 </details>
 
+<details>
+<summary>
+
+## Rationale for finding payments and counting confirmations
+</summary>
+
+A wallet that gave out a receiver whose payments its server does not report
+would never show such a payment to its user.
+
+A wallet that has not searched every watched receiver knows only a part of
+its balance. A user who sees a balance of zero for a restored account can
+conclude that the funds are lost.
+
+Only settled payments move a window. Suppose that a wallet took the chain
+tip height from a server. A server that states a false height could make
+the wallet treat a recent payment as settled. The wallet would then issue
+indices beyond the window that the block chain justifies, and a restore
+would not watch them. A stated height alone cannot mislead a wallet that
+counts only the blocks that it has scanned, each linked to its parent.
+</details>
+
+<details>
+<summary>
+
+## Rationale for spending and the signer checks
+</summary>
+
+A user who holds PQ outputs has chosen post-quantum authorization for those
+funds. Change to a P2PKH or P2SH address would put a part of the funds
+under ECDSA again without the user's knowledge.
+
+A signer that signed a supplied digest would sign a transaction that it has
+not seen. A signer that checks each input against its key origin makes no
+signature that cannot spend the output. A signer that signs only for its
+own network makes no signature that is valid on another network.
+
+Verification finds a signature for the wrong key or message, and a
+signature that a computation fault has made invalid. It does not find
+every fault. valargroup/zips#35 proposes a stronger rule for signers
+[^zips-35].
+</details>
+
+<details>
+<summary>
+
+## Rationale for the signing budget
+</summary>
+
+No verifier can see how many signatures a key has made, so only the signers
+of a key can keep it within its signing budget [^draft-bonsai].
+
+The count rises before the signer computes, and never falls. A server can
+obtain signatures that never reach the block chain. It can drop a
+broadcast, or report a failure so that the user sends the payment again.
+The signing budget assumes that an attacker sees every signature. Each
+signature therefore counts once it is computed, whether or not a block
+contains it [^wl-478].
+
+Every copy of a key draws on the same signing budget, but the copies cannot
+share one count: a device that is offline cannot reach a shared counter.
+Each copy therefore has a fixed share, one sixteenth of the signing budget.
+The copies of one user's wallet sign only that user's payments. They
+divide the user's signatures among them, and do not add to them. In a scan
+of 9.3 million Zcash transparent keys, 16 keys had made $2^{17}$ or more
+signatures [^wl-478]. The share therefore does not limit an ordinary
+wallet. It bounds a copy that malfunctions: sixteen such copies leave a key
+at its signing budget. For the same reason, a restore that loses the stored
+counts costs at most one share.
+</details>
+
 
 # Open questions
 
@@ -695,16 +862,38 @@ reveals such information [^zip-0315].
   can issue another index in that scope. A larger depth lengthens that
   wait. A smaller depth makes a restore miss payments after shallower
   reorganizations. The value of 100 blocks is below the 1,000-block
-  reorganization limit of zebrad [^zebra-reorg].
-* **Confirmations from the server.** A wallet that takes the chain tip
-  height from its server can treat a recent payment as settled if the
-  server reports a false tip. The draft ZIP "Post-Quantum Transparent
-  Wallets: Rules and Conformance Properties" requires a wallet to count
-  confirmations only over blocks that it has scanned itself, each block
-  naming the block below it as its parent [^draft-pq-wallet]. It is open
-  whether this ZIP should require the same.
+  reorganization limit of zebrad [^zebra-reorg]. The reference
+  implementation uses 1,000 blocks. At the current block target spacing of
+  75 seconds, 100 blocks take about 2 hours and 1,000 blocks take about
+  21 hours.
+* **Proof of work.** Under [Counting confirmations], a wallet counts only
+  blocks that it has scanned and linked. A server can still give a wallet
+  linked blocks that no miner produced. It is open whether a wallet must
+  also check the proof of work of those blocks, and how a wallet ties a
+  payment to its block [^zips-47].
 * **Window sizes.** The values of $W_\mathsf{external}$ and
   $W_\mathsf{internal}$ await review.
+* **Change throughput.** Under [Reservation of internal key indices], a
+  wallet does not pay change to an internal index that a mined transaction
+  has paid, and $W_\mathsf{internal}$ is 5. A wallet can therefore have at
+  most 5 transactions with change that are mined and not settled. With a
+  $\mathsf{SettlementDepth}$ of 100 blocks, that is at most 5 such
+  transactions in about 2 hours. The reference implementation met the same
+  limit with one window of 10 keys for receivers and change. A larger
+  $W_\mathsf{internal}$ raises the limit, and makes a restore watch more
+  keys.
+* **Orchard receiver beside the PQ receiver.** [Unified Addresses] lets an
+  address hold the Orchard receiver at diversifier index $j$ only if the
+  wallet has shown that receiver in no other address. Many existing
+  accounts have shown the Orchard receivers at their lowest diversifier
+  indices in addresses without a PQ receiver. At those indices the address
+  then holds the PQ receiver alone, and a sender that does not implement
+  the draft ZIP "Post-Quantum Transparent Protocol" cannot pay it. The
+  reference implementation puts a new Orchard receiver beside the PQ
+  receiver, at a diversifier index of its own. A watch-only wallet would
+  then derive a different address for that key.
+* **Copy share.** The value of $\mathsf{CopyShare}$ follows a decision for
+  the reference implementation [^wl-478], and awaits review.
 * **Location of the window rule.** ZIP 315 [^zip-0315] specifies no gap
   limit for transparent addresses. The window and settlement rules of this
   ZIP could move to ZIP 315, which would apply them to legacy transparent
@@ -726,7 +915,23 @@ Mainnet until its constants are fixed.
 
 # Reference implementation
 
-None yet.
+The Zakura wallet libraries implement an earlier form of this ZIP for
+software wallets [^ref-wallet-libraries]. The `bonsai` branch of the Vizor
+wallet is an application on an earlier commit of them, for Regtest only
+[^ref-vizor]. That implementation differs from this ZIP as follows:
+
+| This ZIP | Reference implementation |
+|----------|--------------------------|
+| A scope level, with a window for each scope | No scope level. Receivers and change share one sequence of keys and one window of 10. |
+| The tag $[\mathit{scheme}, \mathit{mode}]$ | The 4-byte tag $[1, \mathit{scheme}, \mathit{mode}, \mathit{network}]$. The network byte is 0 on Mainnet, 1 on Testnet and 2 on Regtest. |
+| $\mathsf{ContextString}$ and $\mathsf{ZipNumber}$ | The placeholders `Zakura PQ transparent keys PROVISIONAL` and `0xFFFF`. Mainnet is not refused. |
+| A $\mathsf{SettlementDepth}$ of 100 blocks | 1,000 blocks. |
+| The Orchard receiver at the diversifier index of the key | A new Orchard receiver at a diversifier index of its own. |
+| An issued receiver is shown again only with the user's consent | When every index in the window is issued, the wallet shows again the newest issued receiver that has no payment. |
+| PQ list export | Not implemented. |
+| [Counting confirmations], [Signer checks] and [Signing budget] | Not implemented at that commit. Open pull requests add them [^wl-478] [^zips-47]. |
+
+The implementation follows [Finding payments] and [Spending].
 
 
 # References
@@ -758,6 +963,16 @@ None yet.
 [^zips-27]: [Draft ZIP: Post-Quantum Transparent Key Derivation (valargroup/zips#27, closed)](https://github.com/valargroup/zips/pull/27)
 
 [^zips-38]: [Derive the public seed in key generation (valargroup/zips#38)](https://github.com/valargroup/zips/pull/38)
+
+[^zips-35]: [Add a signer release rule and leave the hardware latency target open (valargroup/zips#35)](https://github.com/valargroup/zips/pull/35)
+
+[^zips-47]: [Wallets trust the index server for PQ payment settlement: false settlement and payments missed after a restore (valargroup/zips#47)](https://github.com/valargroup/zips/issues/47)
+
+[^wl-478]: [Every PQ signature must pass the checked release and a durable budget that no retry, restore or copy can rewind (zakura-core/wallet-libraries#478)](https://github.com/zakura-core/wallet-libraries/issues/478)
+
+[^ref-wallet-libraries]: [zakura-core/wallet-libraries at commit 1d39fed4, with zakura-core/common at commit 3ac49081](https://github.com/zakura-core/wallet-libraries/tree/1d39fed4aa4721e43ba2b95d214a5a76cf0ec619)
+
+[^ref-vizor]: [chainapsis/vizor-wallet, branch `bonsai`](https://github.com/chainapsis/vizor-wallet/tree/bonsai)
 
 [^zebra-reorg]: [Zebra: `MAX_BLOCK_REORG_HEIGHT` in `zebra-chain/src/parameters/constants.rs`](https://github.com/ZcashFoundation/zebra/blob/main/zebra-chain/src/parameters/constants.rs)
 
