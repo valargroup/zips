@@ -235,8 +235,7 @@ do not give:
 * A wallet restored from the seed watches every receiver that the original
   wallet gave out or paid change to.
 * A change of the window size or the settlement depth changes no key.
-* A wallet limits the signatures that it makes with each key, without
-  contact with any other copy of the key.
+* A wallet limits the signatures that it makes with each key.
 
 
 # Non-requirements
@@ -247,9 +246,7 @@ do not give:
   payments.
 * The encoding of a signing request, and the transport between a wallet
   and a separate signing device.
-* A signing count that several copies of a key share. A wallet that needs
-  more than $\mathsf{CopyShare}$ signatures from one copy of a key needs
-  such a count.
+* A signing count that several wallets with the same seed share.
 * Conformance tests. The draft ZIP "Post-Quantum Transparent Wallets:
   Rules and Conformance Properties" [^draft-pq-wallet] gives conformance
   properties for wallets.
@@ -270,7 +267,6 @@ leaves Draft status.
 | $\mathsf{SettlementDepth}$ | 100 blocks. Provisional. |
 | $W_\mathsf{external}$ | 10. Provisional. |
 | $W_\mathsf{internal}$ | 5. Provisional. |
-| $\mathsf{CopyShare}$ | $2^{17}$ signatures for a key in the regular mode, and $2^{24}$ for a key in the high-volume mode. Provisional. |
 
 ## Key origin
 
@@ -524,9 +520,8 @@ for a signing request:
 ## Signing budget
 
 Each spend of a PQ output uses one signature of the key of that output.
-The signing budget of a key covers the signatures of every copy of the key
-[^draft-bonsai]. A *copy* of a key is one full wallet that can sign with
-the key, together with the signing counts that it has stored.
+The signing budget of a key covers the signatures of every wallet that
+holds the key [^draft-bonsai].
 
 A full wallet MUST keep a signing count for each key, under the following
 rules:
@@ -541,11 +536,10 @@ rules:
    before it uses the signature. When the wallet needs a signature for the
    same key and message again, it MUST use the stored signature, and MUST
    NOT add to the count. A different message needs a new signature.
-4. The wallet MUST NOT sign with a key whose count has reached
-   $\mathsf{CopyShare}$ for the mode of the key.
+4. The wallet MUST NOT sign with a key whose count has reached the signing
+   budget of the key.
 5. A wallet that does not have the stored counts of an account, such as a
-   wallet restored from the seed, starts each count at zero. It is a new
-   copy.
+   wallet restored from the seed, starts each count at zero.
 
 ## Test vectors
 
@@ -837,16 +831,11 @@ The signing budget assumes that an attacker sees every signature. Each
 signature therefore counts once it is computed, whether or not a block
 contains it [^wl-478].
 
-Every copy of a key draws on the same signing budget, but the copies cannot
-share one count: a device that is offline cannot reach a shared counter.
-Each copy therefore has a fixed share, one sixteenth of the signing budget.
-The copies of one user's wallet sign only that user's payments. They
-divide the user's signatures among them, and do not add to them. In a scan
-of 9.3 million Zcash transparent keys, 16 keys had made $2^{17}$ or more
-signatures [^wl-478]. The share therefore does not limit an ordinary
-wallet. It bounds a copy that malfunctions: sixteen such copies leave a key
-at its signing budget. For the same reason, a restore that loses the stored
-counts costs at most one share.
+A wallet counts only the signatures of its own signer. A wallet restored
+from the seed does not know the count of the original wallet, and the
+signing budget covers both [^draft-bonsai]. This ZIP specifies no count
+that such wallets share. A wallet that gives out a new receiver for each
+payment stays far below the signing budget in each of them.
 </details>
 
 
@@ -892,8 +881,6 @@ counts costs at most one share.
   reference implementation puts a new Orchard receiver beside the PQ
   receiver, at a diversifier index of its own. A watch-only wallet would
   then derive a different address for that key.
-* **Copy share.** The value of $\mathsf{CopyShare}$ follows a decision for
-  the reference implementation [^wl-478], and awaits review.
 * **Location of the window rule.** ZIP 315 [^zip-0315] specifies no gap
   limit for transparent addresses. The window and settlement rules of this
   ZIP could move to ZIP 315, which would apply them to legacy transparent
