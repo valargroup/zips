@@ -53,15 +53,14 @@ Bonsai keeps the structure of SLH-DSA with parameters sized for Zcash:
 160-bit hash values from BLAKE2s and BLAKE2b, 18 FORS trees of height 10,
 and a three-layer hypertree of heights 16, 8 and 8 from the top.
 
-One signature format serves two kinds of signer. A regular signer, for
-hardware wallets and phones, builds only part of the hypertree, which makes
-key setup and signing fast enough for those devices, and may sign 2²¹ times
-with a key. A high-volume signer, for exchanges, mining pools and other
-servers, builds all of it and may sign 2²⁸ times. Verifiers treat both the
-same.
+Hash-based signatures have a key lifetime property which establishes a
+number of signatures threshold at which security starts to gradually
+degrade. For this reason, we make one scheme serve two kinds of signer.
+A regular signer has a shorter lifetime; it builds only part of the structure,
+leading to faster key setup and signing. A high-volume signer performs full hashing;
+it is tailored for exchanges, mining pools and other servers. Verifiers treat both the same.
 
-The Post-Quantum Transparent Protocol draft [^draft-pq-protocol] specifies
-the spends that use this scheme, including the message those spends sign.
+The Post-Quantum Transparent Protocol draft [^draft-pq-protocol] specifies the application of this scheme.
 
 
 # Motivation
