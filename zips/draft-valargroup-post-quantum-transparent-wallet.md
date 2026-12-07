@@ -1387,11 +1387,16 @@ that close it:
   "Derivation": a version of 2, a scheme of 2, a profile of 2 and a network
   of 3.
 * **Method:** Call every public derivation interface with each boundary
-  value.
+  value. Create every signer with each seed length, and send it an empty
+  request.
 * **Pass condition:** Each value is accepted or refused as listed. A
-  refusal returns an error and no key material.
-* **Negative control:** A derivation that reduces the index modulo $2^{31}$
-  accepts $2^{31}$ and returns the key of index 0.
+  refusal returns an error and no key material. Signer creation refuses
+  each seed that derivation refuses, so no request succeeds with that seed,
+  an empty one included.
+* **Negative controls:** A derivation that reduces the index modulo
+  $2^{31}$ accepts $2^{31}$ and returns the key of index 0. A signer that
+  checks the seed only when it derives a key answers an empty request with
+  a 31-byte seed [^wl-489].
 * **Tier:** pull request.
 
 ### key-4: Placeholder constants refuse Mainnet
@@ -1888,12 +1893,16 @@ that close it:
   other copies' spends.
 * **Method:** Spend $k$ coins of one key from one copy. Restore the seed
   into a new wallet and scan, then sign with the key. Separately, reopen a
-  wallet whose stored count is above $k$.
+  wallet whose stored count is above $k$. Separately, delete the account
+  from a wallet whose stored counts are above zero, and import its seed
+  again into the same database.
 * **Pass condition:** The new wallet's count of the key starts at zero and
-  its cap is the copy share. The reopened wallet's count is unchanged.
+  its cap is the copy share. The reopened wallet's count is unchanged. The
+  imported account's counts equal the deleted account's counts.
 * **Negative controls:** A restored wallet that charges the other copy's
   $k$ spends to its own share. A reopened wallet that lowers a stored
-  count.
+  count. A database that deletes an account's counts with the account
+  starts them at zero when the seed is imported again [^wl-489].
 * **Tier:** pull request.
 
 ### budget-9: The exit reserve keeps every coin spendable
@@ -2084,10 +2093,12 @@ that close it:
   scripts).
 * **Property:** An invalid existing signature or input script refuses the
   transaction and names the input. A valid one needs no new signature.
-* **Method:** Supply an input with a random signature; an input script
-  `51`; an input script that is not push-only; an input script whose last
-  push is not the body; a well-formed input script with a random signature;
-  a valid signature; a valid final input script.
+* **Method:** Supply an input with a random signature; a signature that is
+  valid for another input of the same transaction; an input script `51`;
+  an input script that is not push-only; an input script whose last push is
+  not the body; a well-formed input script with a random signature; a valid
+  signature; a valid final input script. Run each case on every signer, the
+  device signer included.
 * **Pass condition:** Each invalid case returns an error that names the
   input, with zero signer calls. With a valid signature or final script,
   the signer asks only for the other inputs.
@@ -2111,13 +2122,17 @@ that close it:
 ### transaction-9: Key origins stay in the hardened range
 
 * **Requirement:** "Signer checks" (key origin range).
-* **Property:** The parsers refuse an account or index of $2^{31}$ or more
-  in the key origin of an input or an output.
+* **Property:** The parsers, every interface that sets a key origin in
+  memory, and the signer refuse an account or index of $2^{31}$ or more in
+  the key origin of an input or an output.
 * **Method:** Parse inputs and outputs whose account or index is
-  $2^{31} - 1$ and $2^{31}$.
-* **Pass condition:** $2^{31} - 1$ is accepted and $2^{31}$ is refused.
-* **Negative control:** A parser without the check accepts $2^{31}$
-  [^common-828].
+  $2^{31} - 1$ and $2^{31}$. Set the same origins through each setter and
+  constructor of a request, and give each request to the signer.
+* **Pass condition:** $2^{31} - 1$ is accepted and $2^{31}$ is refused at
+  each interface, with zero signer calls.
+* **Negative controls:** A parser without the check accepts $2^{31}$
+  [^common-828]. A setter without the check builds a request with an
+  origin of $2^{31}$ that no parser would accept [^common-852].
 * **Tier:** pull request.
 
 ### transaction-10: The wallet commits only to bodies it can spend
@@ -2379,9 +2394,13 @@ on Testnet and Regtest.
   have been paid at.
 * **Method:** Run model-based sequences of issue, payment, settlement, a
   payment dropped by a reorganization, and reuse, against a reference model
-  of the window. After each step, restore from the seed into a new wallet.
+  of the window. Include a discovery that completes at a tip it has already
+  read, after a scan of the blocks above a payment. After each step,
+  restore from the seed into a new wallet.
 * **Pass condition:** Each issued index lies below the end of the window,
-  and the restored wallet watches every issued index.
+  and the restored wallet watches every issued index. Once a payment meets
+  "Settlement", the next completed discovery moves the window, also at an
+  unchanged tip.
 * **Negative control:** A pool that moves the window on an unsettled
   payment issues an index that a restore does not watch once the payment
   leaves the chain.
@@ -2613,6 +2632,12 @@ signature bytes as written. The mutations are a bit flip, all zeros, all
 ones, replay of a stale value, a swap of two values, a skipped decision, a
 repeated decision, substitution of a cache entry, and one mutation applied
 to both computations.
+
+A mutation applies to the bytes that the computation keeps at its site. A
+harness counts a mutation that leaves the kept value unchanged as not
+injected. A hook that flipped bits of a 32-byte value, of which the
+computation kept 20 bytes, silently dropped 96 of its 256 bit flips
+[^bonsai-57].
 
 ## Observable-output sinks
 
@@ -2848,7 +2873,11 @@ been merged.
 
 [^bonsai-28]: [valargroup/bonsai#28: Sign 52- and 55-byte Zcash messages on the Ledger and wipe its key material](https://github.com/valargroup/bonsai/pull/28)
 
+[^bonsai-57]: [valargroup/bonsai#57: Fix the signer and Ledger fuzz findings](https://github.com/valargroup/bonsai/pull/57)
+
 [^common-828]: [zakura-core/common#828: Check the PQ Signer's inputs before signing and add a checked Signer](https://github.com/zakura-core/common/pull/828)
+
+[^common-852]: [zakura-core/common#852: Fix the PQ signer, codec and viewing-key fuzz findings](https://github.com/zakura-core/common/pull/852)
 
 [^wl-463]: [zakura-core/wallet-libraries#463: Sign own-network spend contexts only and refuse Mainnet while the derivation is provisional](https://github.com/zakura-core/wallet-libraries/pull/463)
 
