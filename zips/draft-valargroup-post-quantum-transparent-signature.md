@@ -35,8 +35,8 @@ appear in all capitals.
 * **Regular profile**: the pruned signer, for hardware wallets and phones.
 * **High-volume profile**: the unpruned signer, for exchanges, mining pools
   and other very active servers.
-* **Public seed**: the first half of a public key. Every tree and chain
-  hash of the key takes it as input.
+* **Public seed**: the first half of a public key, derived from the key's
+  secret. Every tree, chain and digit hash of the key takes it as input.
 * **Signing budget**: the number of signatures a key may make: 2²¹ for a
   regular key and 2²⁸ for a high-volume key.
 
@@ -240,14 +240,13 @@ The labels are the following ASCII strings:
 |-------|-------|-------:|
 | $\mathsf{msgLabel}$ | `ZPQ-B2SB-160/FORS/v1` | 20 |
 | $\mathsf{dgstLabel}$ | `ZPQ-B2SB-160/DGST/v1` | 20 |
-| $\mathsf{digitLabel}$ | `ZPQ-B2SB-160/WOTS/v1` | 20 |
 | $\mathsf{siblingLabel}$ | `ZPQ-B2SB-160/pruned-node/v1` | 27 |
-| $\mathsf{keyLabel}$ | `ZPQ-B2SB-160/key/v1` | 19 |
+| $\mathsf{keyLabel}$ | `ZPQ-B2SB-160/key/v2` | 19 |
 
 $\mathsf{paramHash} : \mathbb{B}^{\mathbb{Y}[64]}$ is the constant
-`8c3d4d624b3141230979eac28fa52c798daaaf3c01e75f24ff2ff9c24becaf396d4439e0cc028c3da2d2f9523d31e76cf5342011da26fae838790323e945e459`.
+`ff7acf8ec54689b802cf1f949a01194f32dbd74df3d75c06a3a16034c0219234f1ce1b949054117e9a896cfc3659559a9b8e3487b44ab6a570e24a6752227c0a`.
 It is the $\mathsf{BLAKE2b}$ hash of the parameter block $P$, which encodes
-these parameters and labels (see "Rationale for the secret seeds").
+these parameters and labels (see "Rationale for the seeds").
 
 A key has one of two modes, encoded as a byte: $\mathsf{mode} = 0$ for the
 regular profile and $\mathsf{mode} = 1$ for the high-volume profile.
@@ -260,17 +259,19 @@ within a key:
 $A = \mathsf{layer} \,\|\, \mathsf{be64}(\mathsf{tree}) \,\|\, \mathsf{type} \,\|\, \mathsf{be32}(w_1) \,\|\, \mathsf{be32}(w_2) \,\|\, \mathsf{be32}(w_3)$
 
 where $\mathsf{layer}$ and $\mathsf{type}$ are single bytes. This is the
-compressed address of FIPS 205 [^FIPS205], with the same type numbers:
+compressed address of FIPS 205 [^FIPS205], with the same type numbers for
+types 0 to 6. FIPS 205 has no type 7:
 
 | Type | Used for | $(w_1, w_2, w_3)$ |
 |-----:|----------|-------------------|
-| 0 | One-time chain step, and the digit hash | (leaf, chain, step) |
+| 0 | One-time chain step | (leaf, chain, step) |
 | 1 | Compressing one-time chain ends into a one-time public key | (leaf, 0, 0) |
 | 2 | Hypertree node | (0, height, index) |
 | 3 | FORS leaf or node | (hypertree leaf, height, index) |
 | 4 | Compressing FORS roots into a FORS public key | (hypertree leaf, 0, 0) |
 | 5 | One-time secret | (leaf, chain, 0) |
 | 6 | FORS secret | (hypertree leaf, 0, index) |
+| 7 | Digit hash of a one-time key | (leaf, 0, 0) |
 
 For types 3, 4 and 6, $\mathsf{layer}$ is 0, $\mathsf{tree}$ and "hypertree leaf"
 name the bottom-layer one-time key at the signature's position, and FORS
@@ -279,7 +280,8 @@ of tree $t$ has index $t \cdot 2^{a - j} + i$.
 
 ## Hash functions
 
-Let $S : \mathbb{B}^{\mathbb{Y}[20]}$ be the key's public seed.
+Let $S : \mathbb{B}^{\mathbb{Y}[20]}$ be the key's public seed, which key
+generation derives (see "Key generation").
 
 * $\mathsf{F}(A, X) = \mathsf{first20}(\mathsf{BLAKE2s}(S \,\|\, \mathsf{zeros}(44) \,\|\, A \,\|\, X))$
   for $X : \mathbb{B}^{\mathbb{Y}[20]}$. Its input is 106 bytes.
@@ -292,8 +294,8 @@ Let $S : \mathbb{B}^{\mathbb{Y}[20]}$ be the key's public seed.
   $(0, j, i)$ for a hypertree node or (hypertree leaf, $j$, index) for a
   FORS node.
 
-The first block of every $\mathsf{F}$ and $\mathsf{T}$ input is the padded
-public seed, and it is never the last block. An implementation can compute
+The first block of every $\mathsf{F}$, digit hash and $\mathsf{T}$ input is
+the padded public seed, and it is never the last block. An implementation can compute
 the hash state after that block, including BLAKE2's byte counter, once per
 key and reuse it. BLAKE2 marks the last block of an input, and each input
 has exactly one: the 128-byte input of $D$ below is a single block,
@@ -328,10 +330,13 @@ the single tree 0.
 one-time key at a layer, tree and leaf, and a counter $c$ with
 $0 \leq c < 2^{32}$:
 
-$G = \mathsf{first20}(\mathsf{BLAKE2s}(\mathsf{digitLabel} \,\|\, S \,\|\, A \,\|\, V \,\|\, \mathsf{be32}(c)))$
+$G = \mathsf{first20}(\mathsf{BLAKE2s}(S \,\|\, \mathsf{zeros}(44) \,\|\, A \,\|\, V \,\|\, \mathsf{be32}(c)))$
 
-where $A$ has that layer and tree, type 0 and words (leaf, 0, 0). Its input
-is 86 bytes. $G$ is *valid* when its bit 0 is zero and its digits sum to
+where $A$ has that layer and tree, type 7 and words (leaf, 0, 0). This is
+the input of $\mathsf{F}(A, V)$ followed by $\mathsf{be32}(c)$. Its input is
+110 bytes: $S$ in bytes 0 to 19, zeros in bytes 20 to 63, $A$ in bytes 64
+to 85, $V$ in bytes 86 to 105 and $\mathsf{be32}(c)$ in bytes 106 to 109.
+$G$ is *valid* when its bit 0 is zero and its digits sum to
 $\sigma$. Its digits $m_0, \ldots, m_{52}$ are bits $[1, 160)$ read as 53
 three-bit integers, $m_i$ being bits $[1 + 3i, 4 + 3i)$.
 
@@ -353,28 +358,28 @@ No two hash calls can share an input. The calls are:
 | Call | Hash | Input, in order | Bytes |
 |------|------|-----------------|------:|
 | $\mathsf{F}$ | $\mathsf{BLAKE2s}$ | $S$, 44 zero bytes, $A$, one value | 106 |
-| Digit hash | $\mathsf{BLAKE2s}$ | $\mathsf{digitLabel}$, $S$, $A$, $V$, counter | 86 |
+| Digit hash | $\mathsf{BLAKE2s}$ | $S$, 44 zero bytes, $A$, $V$, counter | 110 |
 | $\mathsf{T}$ | $\mathsf{BLAKE2b}$ | $S$, 108 zero bytes, $A$, then 2, 18 or 53 values | 190, 510 or 1,210 |
 | $I$ | $\mathsf{BLAKE2b}$ | $\mathsf{msgLabel}$, $R$, $\mathsf{PK}$, $M$ | 80 + length of $M$ |
 | $D$ | $\mathsf{BLAKE2b}$ | $\mathsf{dgstLabel}$, $R$, $S$, $I$, 4 zero bytes | 128 |
-| Parameter block | $\mathsf{BLAKE2b}$ | $P$ | 167 |
-| Secret seeds | $\mathsf{BLAKE2b}$ keyed by $K$, 40 bytes | $\mathsf{keyLabel}$, mode, role, $\mathsf{paramHash}$ | 85 |
+| Parameter block | $\mathsf{BLAKE2b}$ | $P$ | 143 |
+| Seeds | $\mathsf{BLAKE2b}$ keyed by $K$, 40 bytes | $\mathsf{keyLabel}$, mode, role, $\mathsf{paramHash}$ | 85 |
 | Randomizer | $\mathsf{BLAKE2b}$ keyed by $\mathsf{SK.prf}$, 20 bytes | $S$, $\mathsf{msgLabel}$, $M$, counter | 44 + length of $M$ |
 | Derived sibling | $\mathsf{BLAKE2b}$ keyed by $\mathsf{SK.prf}$, 20 bytes | $S$, $\mathsf{siblingLabel}$, $A$ | 69 |
 
 The byte counts leave out the key of a keyed call.
 
-The two $\mathsf{BLAKE2s}$ calls differ in length. Within $\mathsf{F}$, and within
-$\mathsf{T}$, the address differs in type or words, and the three uses of
-$\mathsf{T}$ also differ in length. The digit hash shares its address with the
-first step of the first chain of the same one-time key, so only its label
-and length set it apart from $\mathsf{F}$.
+The two $\mathsf{BLAKE2s}$ calls differ in length: the digit hash takes 110
+bytes and $\mathsf{F}$ takes 106. The digit hash also has address type 7,
+which $\mathsf{F}$ never takes. Within $\mathsf{F}$, within the digit hash,
+and within $\mathsf{T}$, the address differs in type or words, and the
+three uses of $\mathsf{T}$ also differ in length.
 
 A keyed call starts from a different hash state than an unkeyed one,
 because BLAKE2 sets the key length in its parameter block [^RFC7693]: 0
 for the unkeyed calls, 40 for the seed derivation and 20 for the
 randomizer and the derived siblings. The states differ even where two
-padded keys are the same bytes. The mode and role bytes separate the four
+padded keys are the same bytes. The mode and role bytes separate the six
 seed derivations. The two calls under $\mathsf{SK.prf}$ start with $S$ and
 then differ in their labels.
 
@@ -396,34 +401,45 @@ fixed at zero, since this parameter set does no grinding (see "Motivation
 for each parameter").
 They make the input of $D$ exactly one $\mathsf{BLAKE2b}$ block.
 
-$\mathsf{F}$ pads the public seed to one $\mathsf{BLAKE2s}$ block, and $\mathsf{T}$ to one
-$\mathsf{BLAKE2b}$ block, so a signer and a verifier compute the hash state after
-that block once per key.
+$\mathsf{F}$ and the digit hash pad the public seed to one $\mathsf{BLAKE2s}$
+block, and $\mathsf{T}$ to one $\mathsf{BLAKE2b}$ block, so a signer and a
+verifier compute the hash state after that block once per key. A digit
+hash then takes one $\mathsf{BLAKE2s}$ compression.
 </details>
 
 ## Key generation
 
-Key generation takes a secret $K : \mathbb{B}^{\mathbb{Y}[40]}$, the public
-seed $S : \mathbb{B}^{\mathbb{Y}[20]}$ and a mode.
+Key generation takes a secret $K : \mathbb{B}^{\mathbb{Y}[40]}$ and a mode.
+It derives the secret seeds $\mathsf{SK.seed}$ and $\mathsf{SK.prf}$ and the
+public seed $S$ from them.
 
 $K$ MUST be kept secret. It MUST be either chosen uniformly at random for
 each key, or derived from the wallet's secrets by a pseudorandom function
 under a derivation path used for no other key.
 
-$S$ MUST be either chosen uniformly at random for each key, independently of
-every other key, or derived from the wallet's secrets by a pseudorandom
-function under a derivation path used for no other key. No party other than
-the key's owner may choose or influence it. A wallet MUST retain the mode
-with the secrets from which the key was generated, since the same inputs
-give a different key in the other mode.
+An implementation MUST compute $S$ as specified below. It MUST NOT take $S$
+as an input, from the key's owner or from any other party. A wallet MUST
+retain the mode with $K$, since the same $K$ gives a different key, with a
+different public seed, in the other mode.
 
-**Secret seeds.** For $\mathsf{role} = 0$ and $\mathsf{role} = 1$:
+$K$ and the mode are the whole input of key generation. To move a key to
+another signer, such as from a phone to a hardware wallet, a wallet
+transfers $K$ and the mode, and that signer derives the three seeds itself.
+A signer needs $K$ only to derive the three seeds, and SHOULD erase its copy
+of $K$ once it has done so.
+
+**Seeds.** For $\mathsf{role} = 0$, $1$ and $2$:
 
 $\mathsf{first20}(\mathsf{BLAKE2b}_{K}(\mathsf{keyLabel} \,\|\, \mathsf{mode} \,\|\, \mathsf{role} \,\|\, \mathsf{paramHash}))$
 
-where $\mathsf{mode}$ and $\mathsf{role}$ are single bytes. Role 0 gives
-$\mathsf{SK.seed}$ and role 1 gives $\mathsf{SK.prf}$, each of type
-$\mathbb{B}^{\mathbb{Y}[20]}$.
+where $\mathsf{mode}$ and $\mathsf{role}$ are single bytes. The key is the 40
+bytes of $K$. The message is 85 bytes: $\mathsf{keyLabel}$ in bytes 0 to 18,
+$\mathsf{mode}$ in byte 19, $\mathsf{role}$ in byte 20 and
+$\mathsf{paramHash}$ in bytes 21 to 84. Role 0 gives the secret seed
+$\mathsf{SK.seed}$, role 1 the secret seed $\mathsf{SK.prf}$ and role 2 the
+public seed $S$, each of type $\mathbb{B}^{\mathbb{Y}[20]}$. No seed is an
+input to another, so $S$ depends on $K$, the mode and $\mathsf{paramHash}$
+only.
 
 A later revision that changes anything $\mathsf{paramHash}$ does not cover,
 such as the hash functions, the address layout or how digits are read, MUST
@@ -432,11 +448,11 @@ change $\mathsf{keyLabel}$.
 <details>
 <summary>
 
-### Rationale for the secret seeds
+### Rationale for the seeds
 </summary>
 
 **Parameter block.** $\mathsf{paramHash} = \mathsf{BLAKE2b}(P)$, where
-$P : \mathbb{B}^{\mathbb{Y}[167]}$ lists every value that decides which value
+$P : \mathbb{B}^{\mathbb{Y}[143]}$ lists every value that decides which value
 a one-time key signs and which digits it reveals. Every integer is
 $\mathsf{be32}$, and every label is $\mathsf{be32}$ of its length followed by
 its bytes. Heights are listed bottom layer first.
@@ -461,8 +477,7 @@ its bytes. Heights are listed bottom layer first.
 | 60 | 4 | Counter bytes | 4 |
 | 64 | 24 | Message label | $\mathsf{msgLabel}$ |
 | 88 | 24 | Digest label | $\mathsf{dgstLabel}$ |
-| 112 | 24 | Digit label | $\mathsf{digitLabel}$ |
-| 136 | 31 | Derived sibling label | $\mathsf{siblingLabel}$ |
+| 112 | 31 | Derived sibling label | $\mathsf{siblingLabel}$ |
 
 Several values in $P$, such as the digit sum and the live heights, change
 no byte of a signature. Without $P$ in the derivation, a parameter set
@@ -470,14 +485,25 @@ retuned in one of them would make the same one-time keys sign different
 values or reveal different digits, which breaks a one-time key (see "Fixed
 digit sum"). With it, a retuned parameter set has different keys.
 
-Both secret seeds come from the whole of $K$, and the role byte separates
+All three seeds come from the whole of $K$, and the role byte separates
 them. A regular key's derived siblings come from $\mathsf{SK.prf}$ and enter
 the roots that one-time keys derived from $\mathsf{SK.seed}$ sign, so the two
 seeds must never be paired differently. Deriving both from one secret makes
 that impossible. The reference implementation takes $K$ as two 20-byte
 halves.
 
-The secret seeds, the randomizer and the derived siblings use BLAKE2b's
+$S$ begins the input of every tree, chain and digit hash, and the address
+in those inputs names a position within a key but not the key itself. Two
+keys with one $S$ would hash with the same functions, and anyone could link
+them. Deriving $S$ makes the rule that every key has its own unpredictable
+public seed a property of the construction: a party without $K$ can neither
+choose nor predict $S$, and the two modes of one $K$, or a retuned $P$, give
+different public seeds. The guarantee treats $K$ as trusted key material:
+it does not cover a party that supplies $K$, which then also controls $S$,
+or a hash collision. Version 1 of $\mathsf{keyLabel}$ took $S$ from the
+caller and gave the digit hash address type 0.
+
+The seeds, the randomizer and the derived siblings use BLAKE2b's
 own keyed mode rather than HMAC. HMAC pads a short key with zeros, so to
 it a 20-byte key and the same key followed by 20 zero bytes are one key.
 BLAKE2 sets the key length in its parameter block, so they give different
@@ -486,6 +512,30 @@ affect this scheme. The keyed mode is the one the analysis of BLAKE2's
 modes covers [^LMN17], and it takes one pass over its input where HMAC
 takes two. Only signers make these calls, so the choice does not affect
 verification.
+</details>
+
+<details>
+<summary>
+
+### Key generation example
+</summary>
+
+For $K$ = `000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f2021222324252627`:
+
+| Value | Regular, $\mathsf{mode} = 0$ | High-volume, $\mathsf{mode} = 1$ |
+|-------|-------------------------------|-----------------------------------|
+| $\mathsf{SK.seed}$ | `0e53b09cb37a028ded0f0274cb4141a475e83062` | `4968cc077726762c4b4c917f69ba2904c22ed2a7` |
+| $\mathsf{SK.prf}$ | `2496da007920cd26594d8848097008976720c49c` | `cf588df742465aac050dbcb16fdde765c77d60a6` |
+| $S$ | `3f3c17e3609e5670141db54e397a93203cb00eab` | `0a54fe36d9612b467e5e2d1efea7beddb3d0f411` |
+| $\mathsf{PK.root}$ | `282c85437d69cd87410250f602e7c5b9d4f60544` | `faa5960f8f60ce695c95fcec74ec1d63feff30bc` |
+
+The regular key's signature of the empty message has position
+$J = 31086859$. Its layer-0 one-time key is tree 121433, leaf 11, and signs
+the FORS public key $V$ = `0a6f7cf209fea01a99cfcee5fbb5885552c33815`. The
+digit-hash address is $A$ = `00000000000001da59070000000b0000000000000000`.
+Counter $c = 9170$ is the smallest that gives a valid digit hash:
+$G$ = `1d35b177699af53afd1fdf58ff3ba8ceafaede60`, with bit 0 zero and digit
+sum 232.
 </details>
 
 **One-time keys.** The secret of chain $i$ of a one-time key is
@@ -687,8 +737,9 @@ pseudorandom functions; and the message digest behaves as a random
 function of its input. Two smaller differences come with the four changes
 and are covered where they arise: the randomizer is always derived from
 the secret and the message, as in the deterministic variant of FIPS 205,
-and a regular signer searches for it; and the secret seeds are derived
-with the signer profile as an input.
+and a regular signer searches for it; and the three seeds, the public seed
+among them, are derived from one secret with the signer profile as an
+input.
 
 A verifier walks from the message digest to the public key through FORS
 leaves, one-time chains and tree nodes. A forged signature that reaches the
@@ -720,12 +771,9 @@ is sized to cost 160 bits.
   Tree nodes use $\mathsf{T}$ as well,
   although a node's two children would fit in one BLAKE2s block. BLAKE2s
   remains in the chain steps, FORS leaves, secret derivation and digit
-  hash. For all but the digit hash, the input fits in one block after the
-  public seed's block, so the only internal state before the output is
-  fixed by the public seed, and the attacker cannot change it. The digit
-  hash's first block holds a label, the public seed, the address and only
-  the first two bytes of the signed value, so an attacker can reach at most
-  2¹⁶ states there, too few to find a collision.
+  hash. Each of their inputs fits in one block after the public seed's
+  block, so the only internal state before the output is fixed by the
+  public seed, and the attacker cannot change it.
 * **Interleaved target subset resilience (ITSR) of the message digest.**
   Each signature reveals one leaf in each FORS tree at the position its
   digest selects. The forger has found a message whose digest selects a
@@ -747,12 +795,13 @@ is sized to cost 160 bits.
   whose output is a given pseudorandom 160-bit value (see "Hypertree
   pruning").
 
-The scheme is as strong as the weakest of these. Every tree and chain hash
-takes the key's public seed, and the digest takes the public key, so one
-hash call can aim at only one key. The per-key figure is therefore also
-roughly the chance that some key on the chain is forged, provided every
-key's public seed is its own and unpredictable and every key stays within
-its signing budget (see "Specification"). Secret values come from the
+The scheme is as strong as the weakest of these. Every tree, chain and
+digit hash takes the key's public seed, and the digest takes the public
+key, so one hash call can aim at only one key. The per-key figure is
+therefore also roughly the chance that some key on the chain is forged,
+provided no two keys share $K$, which gives every key its own unpredictable
+public seed (see "Key generation"), and every key stays within its signing
+budget (see "Specification"). Secret values come from the
 secret seeds through BLAKE2s used as a pseudorandom function, and the
 secret seeds and randomizers through keyed BLAKE2b, so guessing them also
 costs 2¹⁶⁰.
@@ -835,7 +884,7 @@ grew 31%, from 8,536 to 11,200 bytes [^evidence-ledger-width-18x9].
 
 BLAKE2b serves wherever security depends on DM-SPR (see "Security
 analysis"), and also for the tree nodes, the message digest, the
-randomizer and the derivation of the secret seeds, the last two in its
+randomizer and the derivation of the seeds, the last two in its
 keyed mode. BLAKE2s serves everywhere else: the chain steps, FORS leaves,
 secrets and digit hash. SLH-DSA makes the same split between a narrow and
 a wide hash at its 192- and 256-bit levels [^FIPS205]. The reasons for
@@ -848,7 +897,7 @@ BLAKE2 are:
 * **Signatures are meant to be verified inside proofs.** In a design under
   study for post-quantum shielded spends, the signature is made outside
   the transaction's proof and verified inside it [^pqzcash-bonsai].
-  Verifying a signature on a 32-byte message takes 442 BLAKE2s and 245
+  Verifying a signature on a 32-byte message takes 439 BLAKE2s and 245
   BLAKE2b compressions, the public seed's block included once for each. By
   that study's cost per compression [^pqzcash-circuits], this is about 16%
   less prover work than the same calls made with SHA-256 and SHA-512, for
@@ -901,11 +950,11 @@ instead of about 202, because a sum above the average leaves fewer steps
 to finish each chain.
 
 This construction is WOTS+C from SPHINCS+C, which gives a security proof for
-it [^SPHINCS+C]. Our instance differs from that paper's in two details. It
+it [^SPHINCS+C]. Our instance differs from that paper's in one detail. It
 forces one leading bit of the digit hash to zero, where SPHINCS+C may force
-whole digits to zero: the same kind of condition on fewer bits. And it
-separates the digit hash from $\mathsf{F}$ by a label and by input length,
-not by an address type; the two never receive the same input. leanSPHINCS
+whole digits to zero: the same kind of condition on fewer bits. The digit
+hash has an address type of its own, so it never receives the same input
+as $\mathsf{F}$. leanSPHINCS
 uses WOTS+C as its one-time signature too. It was presented in NIST's
 standardization process but is not part of FIPS 205.
 
@@ -922,7 +971,7 @@ zero upward finds the smallest counter first.
 
 Verifiers do not check the rule. Checking it means recomputing the digit
 hash for every smaller counter, about 12,400 BLAKE2s compressions on top of
-the 687 that verification takes. It also would not protect anyone: a signer
+the 684 that verification takes. It also would not protect anyone: a signer
 that breaks the rule weakens only its own key, as a signer with a poor
 ECDSA nonce does, and no verifier can check a nonce either. The remedy is
 the same in both cases, a deterministic rule that every signer follows.
@@ -1066,8 +1115,8 @@ Pruning has three further consequences:
   tries are cheap enough for the device to make itself.
 
 **Regular and high-volume keys are different keys.** Key generation hashes
-the profile into the secret seeds, and a regular key's root commits to
-derived nodes, so one secret gives a different public key in each profile.
+the profile into all three seeds, so one $K$ gives a different public seed
+and a different root in each profile.
 Giving both profiles one key would require a regular signer to build the
 whole top tree, which is what pruning avoids.
 
@@ -1317,7 +1366,7 @@ size comes from a lower security target and from the verifier. It uses
 256-bit chaining value between blocks, and compressing a one-time public
 key spans six of them, so DM-SPR is capped at 2¹²⁸, with no margin above
 its own target. And it uses Winternitz width 64, which trades hashing for
-bytes: a verification takes about 3,400 BLAKE3 compressions, against 442
+bytes: a verification takes about 3,400 BLAKE3 compressions, against 439
 BLAKE2s and 245 BLAKE2b compressions for Bonsai. At our 2:1 rate, halving
 the signature does not pay for that much extra hashing (see "Pricing
 bandwidth against verification").
