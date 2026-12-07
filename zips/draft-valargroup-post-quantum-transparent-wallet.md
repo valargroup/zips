@@ -57,7 +57,7 @@ body. It adds the following terms.
   installation, one device or one online signer.
 * **Copy share**: the most signing units that one signing copy may reserve
   for one key: the budget of the key's profile divided by
-  $\mathsf{MaxSignerCopies}$.
+  $\mathsf{SharesPerBudget}$.
 * **Shared count**: one count of a key from which every signing copy of the
   key reserves.
 * **Signing operation**: a request for one signature under one public key
@@ -672,7 +672,7 @@ those reserved since the backup was made [^draft-bonsai]. A wallet meets
 these rules in one of two ways: each signing copy reserves at most its copy
 share, or every signing copy reserves from one shared count.
 
-$\mathsf{MaxSignerCopies}$ is 16. The copy share is therefore $2^{17}$
+$\mathsf{SharesPerBudget}$ is 16. The copy share is therefore $2^{17}$
 signing units for a regular key and $2^{24}$ for a high-volume key.
 
 * A budget owner MUST NOT reserve more signing units of a key for one
@@ -687,9 +687,6 @@ signing units for a regular key and $2^{24}$ for a high-volume key.
 * A device that signs without a signing unit that its host's budget owner
   reserved for that computation is a signing copy of its own. It MUST keep
   its own count under the rules of "Counting".
-
-A seed whose signing copies use copy shares therefore supports at most
-$\mathsf{MaxSignerCopies}$ signing copies over its life.
 
 A signer that needs more than the copy share of a key MUST reserve from a
 shared count, and every signing copy of that key MUST then reserve from the
@@ -738,10 +735,15 @@ no more than the number of the key's unspent coins.
 
 The signature ZIP requires a count that survives restarts only of a signer
 that could exceed the high-volume budget [^draft-bonsai]. This ZIP proposes
-to require it of every wallet. A retry, a revised payment or a second
-device can push any key past its budget without its owner noticing, and a
-revised payment in the reference wallet made two signatures for one coin
-[^wl-469]. A count costs one durable write per signature.
+to require it of every wallet. Honest use does not need it. A wallet signs
+only transactions that its user approved (see "Approval in the wallet"),
+so a key's signatures follow its user's payments, and 99.99% of Zcash
+transparent keys have signed at most 9,280 times over their whole life
+[^draft-bonsai]. The count bounds a signer that malfunctions: a bug or a
+loop that signs far beyond its user's payments stops at the count. A count
+that follows payments would miss such signatures: a revised payment in the
+reference wallet made two signatures for one coin [^wl-469]. A count costs
+one durable write per signature.
 
 The other rules of this section that do not cite the signature ZIP are also
 proposals of this ZIP. The count follows a signature computation, not a
@@ -761,24 +763,59 @@ which is the safe direction:
 
 Copy shares are a proposal of this ZIP. The budget bounds how many
 signatures a key makes, not which signatures it makes. Copy shares
-therefore need no coordination. If at most $\mathsf{MaxSignerCopies}$
-signing copies of a seed ever sign, the key makes at most its budget. A
-database restored from a backup counts again the signatures that its
-backup holds, which only lowers that total. Copy shares split the budget
-into fixed allocations whose sum is the budget, which is the second option
-that the signature ZIP gives concurrent signers [^draft-bonsai]. The units
-that an earlier signing copy reserved stay charged to its copy share, which
-no later copy reuses, so a restore also meets the recovery rule.
+therefore need no coordination. Copy shares split the budget into fixed
+allocations whose sum is the budget, which is the second option that the
+signature ZIP gives concurrent signers [^draft-bonsai]. The units that an
+earlier signing copy reserved stay charged to its copy share, which no
+later copy reuses, so a restore also meets the recovery rule.
 
-A copy share of $2^{17}$ signing units exceeds by far the 321 signatures or
-fewer that 99% of Zcash transparent keys have made [^draft-bonsai]. The
-keys that sign most, up to about $2^{26}$ times, belong to servers
-[^draft-bonsai]. A server therefore uses a shared count, which needs an
-anchor. A count in an ordinary database falls when the database is
+$\mathsf{SharesPerBudget}$ does not limit how many signing copies a user
+may make. Copies do not multiply a user's signatures. A user with a phone
+and a desktop signs each payment on one of them, so the copies split the
+user's signatures between their counts. Honest copies therefore never
+reach a copy share, however many there are. A copy share bounds a signing
+copy that malfunctions: each such copy adds at most one copy share to the
+key's total before it refuses.
+
+The copy share must exceed what any key that belongs on the regular profile
+signs on one copy. It must also be small enough that many copies must
+malfunction before the key loses margin. The keys counted are those of the
+Zcash scan, 9,306,377 keys from genesis to height 3,615,768
+[^evidence-key-usage]. The bits come from the model of the signature ZIP
+[^draft-bonsai].
+
+| Regular copy share | Zcash keys that ever reached it | Malfunctioning copies that bring a key to its budget (162.8 bits) | Malfunctioning copies that bring it to 141.6 bits |
+|---|---:|---:|---:|
+| $2^{16}$ | 33 | 32 | 256 |
+| $2^{17}$ | 16 | 16 | 128 |
+| $2^{18}$ | 8 | 8 | 64 |
+| $2^{19}$ | 3 | 4 | 32 |
+| $2^{21}$, the whole budget | 2 | 1 | 8 |
+
+At $2^{17}$, the keys that ever reached a copy share are the two
+development fund keys, six keys of known mining pools and exchanges, and
+eight unlabelled keys that sign at the volume of those services
+[^evidence-key-usage]. The signature ZIP sends such signers to the
+high-volume profile [^draft-bonsai]. The share is 14 times the 99.99th
+percentile. The keys that sign most, up to about $2^{26}$ times, belong to
+servers [^draft-bonsai]. A server that needs more than a copy share
+therefore uses a shared count, which needs an anchor. A count in an ordinary database falls when the database is
 restored from a backup, and the restored signer can then reserve one unit
 of the shared count twice. An anchor that no restore lowers prevents this.
 Advancing the owner's count first, and binding each allocation to one
 device and epoch, keep a copied or replayed allocation from signing twice.
+
+A count that a restore of the wallet's storage rewinds needs no anchor, and
+this ZIP requires no detection of such a restore. Bonsai keeps no signing
+state and signs deterministically, so a restore cannot make a one-time key
+sign two values [^draft-bonsai]. The count is the only state a restore
+lowers. An honest user signs no more payments because a count is lower,
+and a payment signed again with an unchanged transaction gives the same
+bytes. A restore therefore costs at most one copy share, and only if the
+copy then malfunctions, the same as one more malfunctioning copy. Repeated
+restores need control of the device's storage, which already exposes the
+seed. Detection would need a monotonic counter or a hardware keystore,
+which many platforms lack, and would save at most one copy share.
 
 Two alternatives to copy shares were not taken. One shared count for every
 signing copy of every key would need every device to reach it, and an
@@ -796,8 +833,8 @@ miss one signature.
 Every spend of a key's coin on chain carries one signature of that key, so
 the on-chain count of spends is a lower bound on the signatures of all
 copies together. Copy shares do not need it. Each copy's share bounds its
-own signatures, and at most $\mathsf{MaxSignerCopies}$ copies bound the
-total. Charging other copies' spends to a new copy's share would count
+own signatures, and honest copies split their user's signatures rather
+than add to them. Charging other copies' spends to a new copy's share would count
 those signatures twice and could exhaust a fresh share before it signs, so
 the reference wallet starts a new copy at zero [^wl-469]. Each coin of a single-key body needs
 one signature to spend, so the exit reserve keeps one signing unit for
@@ -2671,10 +2708,9 @@ Each run of a property records:
   move leaves, or exit paths that a device SDK runs without the
   application's code [^bonsai-25] [^bonsai-28].
 * **Signing copies.** No test of one wallet counts the signing copies of
-  its seed. Copy shares keep a key within its budget only while at most
-  $\mathsf{MaxSignerCopies}$ signing copies of the seed sign. A restore of
-  a wallet's storage that the wallet cannot detect, such as one by the
-  operating system, starts a signing copy that no one counts.
+  its seed, or detects a restore of its storage by the operating system.
+  Each such copy or restore costs at most one copy share, and only when
+  that copy malfunctions.
 * **Misstated heights.** Current wallets fail settlement-6, because they check
   no header chain with proof of work.
 * **Coverage.** A property test covers the cases its generators produce. A
@@ -2702,13 +2738,10 @@ Each run of a property records:
   valargroup/zips#36 adds the share of keys below 160 bits [^zips-36]. The
   alternative lowers the regular budget to $2^{20.5}$ [^wl-469]. Only the lower budget changes
   the limits of "Counting", the copy share, budget-1 and budget-12. A copy
-  share needs a budget that $\mathsf{MaxSignerCopies}$ divides, so a lower
+  share needs a budget that $\mathsf{SharesPerBudget}$ divides, so a lower
   budget would be stated as such an integer.
-* **Signing copies.** A wallet cannot count the signing copies of its seed,
-  so its user has to keep to $\mathsf{MaxSignerCopies}$. How a wallet
-  tells its user this limit is open. Who runs a shared count for a signer
-  that needs the whole budget, and how a wallet authenticates it, are open
-  too.
+* **Shared counts.** Who runs a shared count for a signer that needs more
+  than a copy share, and how a wallet authenticates it, are open.
 * **Header proof of work.** Closing settlement-6 needs the full block at the
   stated height, or an inclusion proof, checked against a header chain with
   proof of work [^wl-470]. Whether wallets must do this is open. Until it is
@@ -2763,6 +2796,8 @@ been merged.
 [^BCP14]: [Information on BCP 14 — "RFC 2119: Key words for use in RFCs to Indicate Requirement Levels" and "RFC 8174: Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words"](https://www.rfc-editor.org/info/bcp14)
 
 [^draft-bonsai]: [Draft ZIP: Bonsai: A Post-Quantum Transparent Signature Scheme. valargroup/zips#25](draft-valargroup-post-quantum-transparent-signature.md)
+
+[^evidence-key-usage]: [Zcash transparent key lifetime usage: a full mainnet scan to height 3,615,768. valargroup/sphincs-evidence repository, key-lifetime-usage/results, commit 1ff39bf.](https://github.com/valargroup/sphincs-evidence/tree/1ff39bf6527c42b4d593db7d86d516ac81a29a03/key-lifetime-usage/results)
 
 [^pq-protocol]: [Draft ZIP: Post-Quantum Transparent Protocol. zcash/zips#1518](https://github.com/zcash/zips/pull/1518)
 
