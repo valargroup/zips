@@ -446,6 +446,8 @@ invalid if any of the following holds.
 5. The value pool delta of its transparent bundle does not satisfy
    [Value pool delta].
 6. It is a coinbase transaction and has `pq_in_count` greater than zero.
+7. It is a v7 transaction and has `tx_in_count` or `pq_in_count` greater
+   than 65,536.
 
 In addition:
 
@@ -725,9 +727,6 @@ script of 15,763 bytes, which allows two checks, and counts 15,808 bytes or
   its transparent typecodes by number (`0x00` and `0x01`). If the answer is
   no, a Unified Address with this receiver is always a Revision 2 `tu`
   address. The reference implementation accepts such a Revision 0 address.
-* **Block size.** The bound on `pq_in_count` below $2^{16}$ relies on the
-  2,000,000-byte block size limit. A larger limit would need an explicit
-  bound on the count.
 
 # Rationale
 
