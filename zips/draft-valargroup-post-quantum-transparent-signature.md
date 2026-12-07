@@ -250,7 +250,10 @@ It is the $\mathsf{BLAKE2b}$ hash of the parameter block $P$, which encodes
 these parameters and labels (see "Rationale for the secret seeds").
 
 A key has one of two modes, encoded as a byte: $\mathsf{mode} = 0$ for the
-regular profile and $\mathsf{mode} = 1$ for the high-volume profile.
+regular profile and $\mathsf{mode} = 1$ for the high-volume profile. Key
+generation and signing MUST reject any other mode value. Verification does
+not take a mode: one procedure verifies the signatures of keys in either
+mode.
 
 ## Addresses
 
@@ -580,7 +583,9 @@ stateful scheme, where signing twice from one state can break the key.
 
 ## Verification
 
-Given a public key, a message $M$ and a signature, a verifier:
+A verifier MUST accept a signature if and only if the following procedure
+accepts it. Given a public key, a message $M$ and a signature, the
+procedure:
 
 1. Rejects unless the public key is exactly 40 bytes and the signature
    exactly 7,812 bytes, and splits the public key into $S$ and
