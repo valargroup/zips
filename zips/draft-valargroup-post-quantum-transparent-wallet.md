@@ -952,9 +952,11 @@ rule that the signer signs the reviewed transaction unchanged, are
 proposals of this ZIP. The reference checked signer returns its review
 before any signature, and holds the PCZT section so that the section cannot
 change between the review and the signature [^common-828]. A reference
-device signer refuses a payment that moves Ironwood value, because its
-review lists only transparent outputs [^keystone-43]. How a device review
-covers shielded outputs is open (see "Open questions").
+device signer refuses every payment that carries an Ironwood bundle,
+because its review lists only transparent outputs [^keystone-47]. A bundle
+with no funded spend or output can still declare a value balance, and the
+device cannot check that balance against the bundle's actions. How a device
+review covers shielded outputs is open (see "Open questions").
 
 ZIP 374 defines the merge rules of the PCZT sections that it specifies, and
 defines no PQ section [^zip-0374]. The Combining rule applies those rules
@@ -2749,7 +2751,8 @@ Each run of a property records:
   answered, settlement-6 is informative.
 * **Shielded outputs in a device review.** The review of the checked signer
   lists transparent outputs only [^common-828]. A reference device refuses
-  a payment that moves Ironwood value for that reason [^keystone-43].
+  every payment that carries an Ironwood bundle for that reason
+  [^keystone-47].
   Whether a device review must show shielded outputs, or a device must
   refuse every transaction with a shielded output, is open.
 * **Derivation.** The path, the tag, the byte split,
@@ -2849,3 +2852,5 @@ been merged.
 [^keystone-43]: [valargroup/keystone3-firmware#43: Provision and authorize reviewed Bonsai Regtest payments](https://github.com/valargroup/keystone3-firmware/pull/43)
 
 [^keystone-44]: [valargroup/keystone3-firmware#44: Size Bonsai retries by unsigned inputs and bench the 0.2.0 release (closed; its commits moved to #43)](https://github.com/valargroup/keystone3-firmware/pull/44)
+
+[^keystone-47]: [valargroup/keystone3-firmware#47: Fix the Bonsai signer's fuzz findings](https://github.com/valargroup/keystone3-firmware/pull/47)
