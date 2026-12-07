@@ -1102,11 +1102,11 @@ reference wallet [^wl-470] (see "Open questions").
 
 ### Settlement
 
-A wallet MUST treat a payment as settled only when it holds, from its own
-scan, the block at the height at which its server reports the payment, the
-next 1,000 blocks, each naming the block below it as its parent, and the
-block at the tip that its server reports. A missing block, or a missing
-block hash, MUST prevent settlement. A reorganization that replaces any of
+A wallet MUST treat a payment as settled only when the tip that its server
+reports is at least 1,000 blocks above the height at which its server
+reports the payment, and the wallet holds, from its own scan, every block
+from that height up to the tip, each naming the block below it as its
+parent. A missing block, or a missing block hash, MUST prevent settlement. A reorganization that replaces any of
 these blocks MUST cause the wallet to check again. This rule does not
 establish that the payment is in the block at the reported height (see
 "Open questions"). This ZIP proposes the depth of 1,000 blocks (see "Open
@@ -1129,10 +1129,14 @@ least the window of the original wallet.
 A wallet that trusted the server's tip height settled a shallow payment
 when the server reported a tip 1,000 blocks ahead. A later honest restore
 did not watch the keys issued after it, and a reproduction of this lost 10
-ZEC [^wl-470]. Linked hashes of scanned blocks remove that path. They do
-not stop a server that misstates the height at which a payment was mined,
-which needs a header chain with proof of work (see "Open questions")
-[^wl-470].
+ZEC [^wl-470]. Linked hashes of scanned blocks remove that path. The
+hashes link up to the tip because a wallet keeps blocks of a replaced chain
+after a reorganization deeper than it prunes. Those blocks name each other
+as parents, but the tip does not extend them. A wallet that checked only
+the 1,000 blocks above the payment settled the payment on them [^wl-489].
+Linked hashes do not stop a server that misstates the height at which a
+payment was mined, which needs a header chain with proof of work (see "Open
+questions") [^wl-470].
 
 The settlement depth of 1,000 blocks is the largest reorganization that the
 reference node accepts [^wl-470]. Every wallet uses the same window,
@@ -2335,18 +2339,23 @@ on Testnet and Regtest.
 ### settlement-1: Settlement needs a linked scanned chain
 
 * **Requirement:** "Settlement".
-* **Property:** A payment settles only when the wallet holds the payment's
-  block, its next 1,000 blocks linked by parent hash, and the block at the
-  server's tip.
+* **Property:** A payment settles only when the server's tip is at least
+  1,000 blocks above the payment, and the wallet holds every block from the
+  payment's block up to the tip, linked by parent hash.
 * **Method:** Report a tip 1,000 blocks above a payment with no scanned
   blocks. Scan 999 and then 1,000 descendants. Remove the payment's block,
   a middle block or the last descendant. Give one block a foreign parent
-  hash, or no stored parent hash. Remove the tip's hash.
-* **Pass condition:** Only the complete linked chain with 1,000 descendants
-  and the tip block settles the payment and moves the window.
-* **Negative control:** A wallet that settles when the server's tip height
+  hash, or no stored parent hash. Remove the tip's hash. Reorganize the
+  chain from below the payment's block, deeper than the wallet prunes, and
+  scan only the new chain's top blocks.
+* **Pass condition:** Only a complete linked chain from the payment's block
+  to a tip at least 1,000 blocks above it settles the payment and moves the
+  window.
+* **Negative controls:** A wallet that settles when the server's tip height
   is 1,000 above the payment settles a shallow payment. A reproduction of
-  this lost 10 ZEC on restore [^wl-470].
+  this lost 10 ZEC on restore [^wl-470]. A wallet that links the 1,000
+  blocks above the payment but not the blocks up to the tip settles the
+  payment on blocks that a deep reorganization replaced [^wl-489].
 * **Tier:** pull request.
 
 ### settlement-2: A reorganization repeats the check
@@ -2848,6 +2857,8 @@ been merged.
 [^wl-469]: [zakura-core/wallet-libraries#469: Charge every PQ signature to its key's budget before signing](https://github.com/zakura-core/wallet-libraries/pull/469)
 
 [^wl-470]: [zakura-core/wallet-libraries#470: Settle PQ transparent receipts only on a linked scanned chain](https://github.com/zakura-core/wallet-libraries/pull/470)
+
+[^wl-489]: [zakura-core/wallet-libraries#489: Fix the wallet fuzz findings](https://github.com/zakura-core/wallet-libraries/pull/489)
 
 [^keystone-43]: [valargroup/keystone3-firmware#43: Provision and authorize reviewed Bonsai Regtest payments](https://github.com/valargroup/keystone3-firmware/pull/43)
 
