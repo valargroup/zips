@@ -107,13 +107,14 @@ in under 15 seconds (see "Rationale").
   margin derived in "Why 160-bit internal hash values?".
 * A signer keeps no state: a key restored from its seed on any number of
   devices signs safely.
-* A key keeps that security for at least 2²¹ signatures made by a hardware
-  wallet or phone, and at least 2²⁸ made by a server.
+* A key keeps that security, on average over the signing histories it could
+  have, for at least 2²¹ signatures made by a hardware wallet or phone, and
+  at least 2²⁸ made by a server.
 * On a Ledger Nano S Plus, key setup and 90% of signatures each take at most
   15 seconds, including transfer over USB.
 * A key generated on a phone can be imported into a hardware wallet.
-* A signature is under 8,500 bytes, and every valid signature costs the
-  verifier the same amount of hashing.
+* A signature is under 8,500 bytes, and every valid signature on a message
+  of a given length costs the verifier the same amount of hashing.
 
 # Non-Requirements
 
@@ -230,7 +231,7 @@ of byte sequences of any length.
 | $d$ | 3 | Hypertree layers. Layer 0 is the bottom and layer 2 the top. |
 | $h_0, h_1, h_2$ | 8, 8, 16 | Height of the XMSS trees in each layer |
 | $h$ | 32 | Total height, $h_0 + h_1 + h_2$ |
-| $g_0, g_1, g_2$ | 7, 7, 9 | Live height of each layer for a regular key |
+| $g_0, g_1, g_2$ | 7, 7, 9 | Live height of each layer for a regular key, which builds only the leftmost $2^{g_\lambda}$ leaves of a tree |
 | $\ell$ | 53 | Chains per one-time key, each carrying a digit from 0 to 7 |
 | $\sigma$ | 232 | Required sum of the 53 digits |
 
@@ -608,9 +609,11 @@ rule (see "Fixed digit sum").
 A signer MUST compute $R$ itself as specified in step 1, and MUST NOT sign
 with a randomizer chosen by another party.
 
-A signer that keeps a cache of tree nodes, including one held by another
-device, MUST check every node it reads from the cache against its own
-$\mathsf{PK.root}$ before releasing any part of a signature that depends on it.
+A signer need not rebuild a tree for every signature. It may keep the nodes
+of a tree it has built, in practice the top tree, in a cache, including one
+held by another device. A signer that takes sibling nodes from a cache MUST
+check that the path they form leads to its own $\mathsf{PK.root}$ before
+releasing any part of a signature that depends on them.
 
 **Signing budget.** A signer MUST NOT make more than $2^{21}$ signatures with
 a regular key or $2^{28}$ with a high-volume key, counted across all copies
@@ -653,9 +656,9 @@ Given a public key, a message $M$ and a signature, a verifier:
    at the leaf's index, with the layer's $h_\lambda$ siblings.
 5. Accepts if and only if the final $V$ equals $\mathsf{PK.root}$.
 
-A verifier MUST NOT reject a signature because its position lies outside a
-regular signer's slice, or because its counter is not the smallest
-qualifying one.
+A verifier MUST NOT reject a signature because its position is not one a
+regular signer uses, or because its counter is not the smallest qualifying
+one.
 
 Every valid signature costs the verifier 139 chain steps and one digit hash
 per layer, $53 \cdot 7 - 232 = 139$.
@@ -726,10 +729,18 @@ a few properties of its hash functions and of the pseudorandom function
 that derives its secrets [^SPHINCS+] [^HK22]. Bonsai keeps that
 construction and changes the four things listed in "Overview of the
 construction". The argument here is the SPHINCS+ one, with a step added
-for each change. It assumes of BLAKE2 what SPHINCS+ assumes of its hashes:
-$\mathsf{F}$ and $\mathsf{T}$ resist preimages and second preimages, the
-keyed calls and $\mathsf{F}$ on a secret input are pseudorandom functions,
-and the message digest behaves as a random function of its input.
+for each change. It assumes of BLAKE2 what that proof assumes of its
+hashes: $\mathsf{F}$ and $\mathsf{T}$, with the public seed and address as
+part of their input, resist preimages and second preimages when the
+attacker has many targets at once, in the forms that proof defines
+[^HK22]; the keyed calls and $\mathsf{F}$ on a secret input are
+pseudorandom functions; and the message digest behaves as a random
+function of its input. Two smaller differences come with the four changes
+and are covered where they arise: the randomizer is always derived from
+the secret and the message, as in the deterministic variant of FIPS 205,
+and a regular signer searches for it; and the three seeds, the public seed
+among them, are derived from one secret with the signer profile as an
+input.
 
 A verifier walks from the message digest to the public key through FORS
 leaves, one-time chains and tree nodes. A forged signature that reaches the
@@ -739,10 +750,9 @@ is sized to cost 160 bits.
 
 * **Output width (second-preimage resistance).** The forger has found a new
   input that hashes to one of the values in a key's trees. With 160-bit
-  outputs, that takes about $2^{160}$ tries. Every tree, chain and digit
-  hash input starts with the key's public seed and contains the hash's own
-  address, so one try can only hit one target, however many targets exist
-  [^HRS16]. FIPS 205 makes the same
+  outputs, that takes about $2^{160}$ tries. Every hash in a key's trees
+  and chains takes the key's public seed and its own address as input, so
+  one try can only hit one target, however many targets exist [^HRS16]. FIPS 205 makes the same
   assumption about its truncated hashes [^FIPS205]. The published analyses
   of BLAKE2 reach reduced-round versions, or its compression function taken
   alone [^GKNWW14] [^EFK15].
@@ -771,8 +781,9 @@ is sized to cost 160 bits.
   position and leaves that are all already revealed, possibly by different
   earlier signatures for different trees ("interleaved") [^SPHINCS+].
   Unlike the other properties, this one weakens as the key signs. The FORS
-  layout keeps it at 160 bits up to each profile's signing budget, and lets
-  it fall gradually after that (see "Measuring FORS reuse").
+  layout keeps it at 160 bits, on average over a key's signing histories,
+  up to each profile's signing budget, and lets it fall gradually after
+  that (see "Measuring FORS reuse").
 * **One set of digits per one-time key.** The forger has found a second
   value whose digit hash agrees with a signed one in all 160 bits: the
   leading zero bit and the 53 digits. Any other valid digits lower at least
@@ -805,11 +816,11 @@ share a digest. A forger needs a fresh digest whose 212 bits land on
 revealed leaves, which is the ITSR bound above, not a collision.
 
 A regular signer publishes the first randomizer candidate whose position
-lies in its slice. Each candidate is a pseudorandom function of the message
-under $\mathsf{SK.prf}$, and the candidates it passes over are never
-published. The one it keeps is therefore a pseudorandom value conditioned
-only on where its own digest lands, and an attacker can predict it no
-better than it can a high-volume signer's.
+lies in its slice, the 2²³ positions it uses. Each candidate is a
+pseudorandom function of the message under $\mathsf{SK.prf}$, and the
+candidates it passes over are never published. The one it keeps is therefore
+a pseudorandom value conditioned only on where its own digest lands, and an
+attacker can predict it no better than it can a high-volume signer's.
 
 **A dishonest key owner.** Unforgeability protects a key owner from
 everyone else. Properties against the owner, such as one signature
@@ -822,17 +833,23 @@ transparent spend does not need them: its output commits to the hash of
 the key or script that may spend it, and the signed message is a digest of
 the whole transaction.
 
-**Quantum attackers.** The figures above are classical. A quantum attacker
-gains nothing from collision search here, because the scheme relies on
-preimage and second-preimage resistance of its 160-bit values and not on
-their collision resistance. Grover's algorithm finds a 160-bit preimage in
-about 2⁸⁰ hash evaluations, which must run in sequence: a search limited
-to depth D costs about 2¹⁶⁰/D evaluations in total. NIST defines its
+**Quantum attackers.** The figures above are classical. Against four of the
+five links, a forger is searching for an input that meets a condition fixed
+in advance: a preimage or second preimage of a 160-bit value, or a digest
+that lands on revealed leaves. Grover's algorithm is the generic quantum
+tool for such a search and takes about the square root of the classical
+tries, 2⁸⁰ hash evaluations, which must run in sequence: a search limited
+to depth D costs about 2¹⁶⁰/D evaluations in total. Quantum collision
+search has nothing to pair in those four. The fifth, a collision in
+BLAKE2b's 512-bit internal state, stays above 2¹⁶⁰ evaluations for a
+quantum attacker as well. NIST defines its
 category 1 by key search on AES-128, which takes Grover about 2⁶⁴
 evaluations in sequence, and FIPS 205 places its parameter sets with
 16-byte hash values in that category [^FIPS205]. A 160-bit preimage takes
 2¹⁶ times as many sequential evaluations, and 2³² times as many in total at
-any fixed depth.
+any fixed depth. The collision open to a dishonest key owner costs a
+quantum attacker less than the 2¹⁰⁶ given above, and is outside the goal
+either way.
 
 ## Why 160-bit internal hash values?
 
@@ -861,8 +878,8 @@ the assumed attacker, and 1 in 76 million against the physical ceiling
 Using 192-bit values adds 32 bits of ideal fixed-target preimage margin,
 but grows the signature faster than the width: every hash value gets 20%
 longer, and each one-time signature also needs more chains to sign the
-longer value. In an earlier candidate profile, the signature grew 31%,
-from 8,536 to 11,200 bytes [^evidence-ledger-width-18x9].
+longer value. In one candidate layout built at both widths, the signature
+grew 31%, from 8,536 to 11,200 bytes [^evidence-ledger-width-18x9].
 
 ## Choice of hash functions
 
@@ -902,7 +919,7 @@ to the selected pair:
 | BLAKE2b for the short calls too | 2.57× | 2.11× | Rejected. Slower on the device, and about 60% more to prove. |
 | BLAKE2s alone | 0.98× | 0.88× | Rejected. Its 256-bit state caps DM-SPR at 128 bits for the hashes that span several blocks. |
 | BLAKE3 with BLAKE2b | 1.12× | 1.05× | Rejected. It could only stand in for BLAKE2s, has the same 256-bit state, and was not faster as built. |
-| SHA-256 and SHA-512 | 1.28× | 1.40× | The earlier draft's choice. More prover work inside a proof by the figures above. |
+| SHA-256 and SHA-512 | 1.28× | 1.40× | What the scheme used first. More prover work inside a proof by the figures above. |
 
 Speed on the device does not decide between BLAKE2 and SHA-2. Hand-written
 assembly brings SHA-2 to 0.64 and 0.69 of the selected pair's library-code
@@ -933,10 +950,14 @@ layer is 76 bytes smaller, and the verifier hashes 140 times per layer
 instead of about 202, because a sum above the average leaves fewer steps
 to finish each chain.
 
-This construction is WOTS+C from SPHINCS+C [^SPHINCS+C], which proves it
-as secure as standard WOTS+. leanSPHINCS uses it as its one-time signature
-too. It was presented in NIST's standardization process but is not part of
-FIPS 205.
+This construction is WOTS+C from SPHINCS+C, which gives a security proof for
+it [^SPHINCS+C]. Our instance differs from that paper's in one detail. It
+forces one leading bit of the digit hash to zero, where SPHINCS+C may force
+whole digits to zero: the same kind of condition on fewer bits. The digit
+hash has an address type of its own, so it never receives the same input
+as $\mathsf{F}$. leanSPHINCS
+uses WOTS+C as its one-time signature too. It was presented in NIST's
+standardization process but is not part of FIPS 205.
 
 **One counter per one-time key.** Every one-time key always signs the same
 value: the FORS public key at its position, or the root of the tree below
@@ -985,8 +1006,8 @@ Each profile has a signing budget: 2²¹ signatures for a regular key and
 2²⁸ for a high-volume key. Up to its budget, a key keeps at least 160 bits
 of FORS security, averaged over the signing histories it could have had.
 The chosen layout holds 162.8 bits at the regular budget and 163.5 at the
-high-volume budget, and reaches 160 at 2²¹·⁵ signatures, about 2.9 million,
-and 2²⁸·⁸, about 462 million [^evidence-bonsai-model]. NIST's additional
+high-volume budget, and reaches 160 at about 2.9 million signatures
+(2²¹·⁵) and 462 million (2²⁸·⁸) [^evidence-bonsai-model]. NIST's additional
 SLH-DSA parameter sets limit a key in the same way, to 2²⁴ signatures
 [^SP800-230]. Past its budget a key loses security gradually rather than
 failing. A Ledger signing without pause would need about nine months to
@@ -1048,31 +1069,38 @@ the message digest selects one of them.
 | Bottom | 8 | 1 | 2⁷ of 2⁸ | Signing time |
 
 FORS is not pruned. The 9 fixed bits take 2⁹ = 512 randomizer tries per
-signature on average, under a second on a Ledger.
+signature on average. Each try hashes the message, so for the short message
+of a transparent spend they take under a second on a Ledger.
 
 **A regular key is a smaller hypertree inside the full one.** Its live part
 has heights 9, 7 and 7, with 2²³ positions. Each of its trees is completed
 to full height by derived siblings: seven above the live part of the top
 tree and one above the live part of each lower tree. A derived sibling
-stands where the root of an unbuilt subtree would be. It is the output of a
-pseudorandom function under the key's secret, so to anyone else it is a
-random 160-bit value, fixed for the life of the key, and the root above it
-commits to it as it would to any other node.
+stands where the root of an unbuilt subtree would be. It is the output of
+keyed BLAKE2b under the key's secret, so under the pseudorandom-function
+assumption it is, to anyone else, indistinguishable from a random 160-bit
+value. It is fixed for the life of the key, and the root above it commits
+to it as it would to any other node.
 
-A forgery then falls into one of two cases. If its digest selects a
-position inside the slice, every hash on its path is at an address the
-signer uses, and the analysis is that of an unpruned hypertree of heights
-9, 7 and 7 whose paths carry a few extra fixed siblings. If its digest
-selects a position outside the slice, its path must pass through a derived
-sibling: the forger has to supply an input to $\mathsf{T}$, at that
-sibling's address, whose output is that random value. The signer never
-computes $\mathsf{T}$ at that address, so nothing it publishes helps, and
-the forger is left to invert $\mathsf{T}$ on a random target at about
-$2^{160}$ tries. One-time chains already rely on the same property of
-$\mathsf{F}$. Searching the randomizer until the digest meets a condition
-is the technique SPHINCS+C uses to drop a FORS tree [^SPHINCS+C]. Here the
-condition is on the position, and verifiers do not check it, which is what
-the second case covers.
+A forgery then falls into one of two cases. If its digest selects a position
+inside the slice, every hash on its path is at an address the signer uses,
+and "Security analysis" applies as it stands, to a hypertree of heights 9, 7
+and 7 whose paths carry a few extra fixed siblings. Only the count of FORS
+reuse differs, because the forger's digest can still select any of the 2³²
+positions (see "The budget is smaller" below). If its digest selects a
+position outside the slice, its path starts in a subtree the signer never
+built and rises to the place of a derived sibling. To reach the public key
+it must either join the signer's own values at or above that place by one of
+the links already counted, a second preimage of a published node or a
+one-time forgery in a layer above, or it must arrive at the derived sibling
+itself: an input to $\mathsf{T}$, at that sibling's address, whose output is
+that value. The signer never computes $\mathsf{T}$ at that address, so
+nothing it publishes helps, and the forger is left to invert $\mathsf{T}$ on
+a random target at about $2^{160}$ tries. One-time chains already rely on
+the same property of $\mathsf{F}$. Searching the randomizer until the digest
+meets a condition is the technique SPHINCS+C uses to drop a FORS tree
+[^SPHINCS+C]. Here the condition is on the position, and verifiers do not
+check it, which is what the second case covers.
 
 Pruning has three further consequences:
 
@@ -1159,8 +1187,8 @@ meet them, and among those picked by signature size and verifier work.
 4. On a 4-vCPU x86-64 server, high-volume key setup within 10 s and signing
    within 1 s.
 
-The search was run with the SHA-2 functions of an earlier draft, for which
-limit 3 was set. The layout it chose was kept when the hash functions
+The search was run when the scheme used SHA-256 and SHA-512, and limit 3
+was set for them. The layout it chose was kept when the hash functions
 changed, and with BLAKE2 it meets the tighter requirement of this ZIP: 9.6 s
 and 12.1 s against 15 s (see "How the timings were taken"). "The search
 with BLAKE2 costs" below repeats the search at that requirement.
@@ -1230,12 +1258,13 @@ is published separately [^Bonsai-code].
 ### The search with BLAKE2 costs
 
 We repeated the search with limit 3 set to this ZIP's requirement, 15 s for
-setup and 15 s for signing, and with the Ledger costs refitted so that the
-model reproduces the 9.6 s and 12.1 s measured for the chosen layout
-[^search-rerun]. The server costs were left as they were. About 100,000
-settings across more than 700 layouts pass, and the frontier now starts at
-7,612 bytes. The 2:1 rate no longer ranks the chosen layout first. It ranks
-this one first, again with 53 chains:
+setup and 15 s for signing, and with the Ledger costs refitted to the 9.6 s
+and 12.1 s measured for the chosen layout. We fitted them in two ways, which
+agree on everything below except where noted [^search-rerun]. The server
+costs were left as they were. About 100,000 settings across more than 700
+layouts pass, and the frontier now starts at 7,612 bytes. The 2:1 rate no
+longer ranks the chosen layout first. It ranks this one first, again with 53
+chains:
 
 | Bytes | Layers · FORS | Setting | Regular, 160 bits at | High-volume, 160 bits at | Verifier work | 2:1 cost against the chosen layout |
 |------:|---------------|---------|---------------------:|-------------------------:|--------------:|-----------------------------------:|
@@ -1288,8 +1317,9 @@ hash blocks [^evidence-bonsai-model].
 
 **SLH-DSA.** The standard sets plan for 2⁶⁴ signatures per key, far more
 than any wallet makes. The small sets take five to eleven minutes to sign
-on the device. The fast sets sign in time but are 2.2 to 4.6 times
-Bonsai's size, which every node would relay and store. The 128-bit sets
+on the device. The fast sets signed in 17 and 30 s, and would take less
+with assembly, but are 2.2 to 4.6 times Bonsai's size, which every node
+would relay and store. The 128-bit sets
 are also below the hash width we require (see "Why 160-bit internal hash
 values?"). We therefore keep the construction and choose our own sizes:
 160-bit values, and a signing budget set by the signature counts keys have
@@ -1301,7 +1331,9 @@ is tuned for signatures aggregated into a proof [^leanVM-aggregation]
 rather than sent individually, so it favours verifier work over signature
 size. For a comparison at equal width, we widened its 2²⁶ configuration to
 160-bit values and ran it beside Bonsai, 30 signatures each with one
-SHA-256 backend [^evidence-ledger-lean160]. Its signature is 8,388 bytes,
+SHA-256 backend [^evidence-ledger-lean160]. That is a different
+configuration and a faster hash backend than the table's row, so its times
+are not comparable with the 76.0 s there. Its signature is 8,388 bytes,
 7% larger than Bonsai's. Its key setup took 1.7 times as long as Bonsai's
 and its signing 0.86 times. Its WOTS forest also relies on a hash-function
 property that FIPS 205 does not cover, while FORS is standardized
