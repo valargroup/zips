@@ -320,10 +320,13 @@ verification [^draft-bonsai].
 2. The input script MUST consist only of push operations, each beginning
    with one of the push bytes of [Opcode table]: `0x00` to `0x4d`, `0x4f`
    and `0x51` to `0x60`. Each MUST use the shortest encoding for the item it
-   pushes.
+   pushes. `OP_RESERVED` (`0x50`) is not a push byte, so it MUST NOT appear
+   in opcode position. The byte `0x50` MAY appear within pushed data.
 3. The input script MUST contain at least one push and at most 1,000
    pushes. The item pushed last is the body. The items pushed before it,
    in order, are the arguments.
+   The 1,000-push limit applies during parsing, while the operation limit and
+   final-stack requirement further constrain how many arguments a body can consume.
 4. Each argument MUST be at most $\mathsf{MaxArgumentBytes}$ bytes.
 5. The body MUST be at most $\mathsf{MaxBodyBytes}$ bytes.
 6. The body MUST hash to the commitment of the PQ coin being spent:
@@ -375,6 +378,13 @@ The following limits apply:
 | Items on the main and alternate stacks together | 1,000 |
 | Bytes of the items on the main and alternate stacks together | $\mathsf{MaxStackBytes}$ |
 | Operations | 201 |
+
+The 520-byte limit of rule 2 applies to every push in the body, even in a
+branch that is not executed. Only the input script supplies an item longer
+than 520 bytes. No opcode in [Opcode table] makes one: `OP_DUP` copies at
+most 520 bytes under rule 7, `OP_SWAP` and `OP_DROP` move or remove an item
+of any size, and every other opcode that pushes an item pushes at most
+32 bytes. The table defines no opcode that uses the alternate stack.
 
 The two stack limits are checked before the first opcode executes, and
 after each opcode. The arguments count towards both.
@@ -726,13 +736,13 @@ from a UFVK, are left to a later proposal.
 
 ## Relay policy
 
-This section is not a consensus rule. It describes the policy of the
-reference implementation for unmined transactions, which other
-implementations SHOULD follow unless they have reason not to.
+This section is not a consensus rule. It gives recommended relay policy
+for unmined transactions, which implementations SHOULD follow unless they
+have reason not to.
 
 * For each PQ input, nodes SHOULD allow up to $\mathsf{MaxInputChecks}$
   (20) signature operations, counted as in [Signature operation count],
-  and up to 166,323 bytes for the input script.
+  and up to 163 KiB (166,912 bytes) for the input script.
 * The limit of 4,000 signature operations per standard transaction applies
   as it does today, with each PQ input counted as in
   [Signature operation count].
@@ -1019,8 +1029,9 @@ The 170 KiB input script limit bounds the data supplied by a spend,
 including arguments that never undergo signature verification. A pushed
 Bonsai signature takes 7,816 bytes including its hash type and push
 encoding. Twenty such pushes and a maximum-size pushed body take
-$20 \times 7{,}816 + 10{,}003 = 166{,}323$ bytes, leaving 7,757 bytes
-for other arguments, including empty items for non-signing keys.
+$20 \times 7{,}816 + 10{,}003 = 166{,}323$ bytes. This leaves 7,757 bytes for
+additional arguments under consensus, of which 589 bytes fit under the
+recommended relay limit.
 With a smaller body, the input can hold twenty-two signature-sized pushes
 and still have 2,128 bytes for the pushed body and other arguments.
 The independent check budget limits the input to twenty signature
@@ -1051,10 +1062,20 @@ consensus avoids that tradeoff.
 
 The byte limit matters independently. Seventeen pushed Bonsai signatures
 alone take 132,872 bytes, more than the 127,243 bytes budgeted for
-fifteen signatures and a maximum-size pushed body. The
-recommended limit fits twenty signature pushes and the largest pushed
-body, $20 \times 7{,}816 + 10{,}003 = 166{,}323$ bytes. The transaction-wide
-signature operation limit and the fee for the encoded bytes still apply.
+fifteen signatures and a maximum-size pushed body.
+
+Legacy transparent relay policy sizes a large ECDSA multisignature spend
+and rounds up. For a 15-of-15 P2SH spend with compressed public keys,
+zcashd budgets 1,627 bytes for the input script and rounds the limit up
+to 1,650 bytes, leaving 23 bytes of headroom [^zcashd-relay-size].
+
+The recommended PQ relay limit follows the same approach. Twenty signature
+pushes and a maximum-size pushed body occupy 166,323 bytes. Rounding up
+to the next whole KiB gives 166,912 bytes, leaving 589 bytes for other
+arguments. For example, a 20-of-21 spend needs one additional byte for the
+empty signature slot of the non-signing key. A smaller body leaves more
+room for arguments. The transaction-wide signature operation limit and the
+fee for the encoded bytes still apply.
 
 ## Rationale for fees
 
@@ -1158,6 +1179,8 @@ review yet [^draft-bonsai]. Deployment of this ZIP depends on that review.
 [^zip-0317]: [ZIP 317: Proportional Transfer Fee Mechanism](zip-0317.rst)
 
 [^bonsai-verification]: [Bonsai: Signature verification per input byte](https://bonsai.zakura.com/integration#verification), 6 December 2026.
+
+[^zcashd-relay-size]: zcashd v6.11.0, [Standard input script size](https://github.com/zcash/zcash/blob/v6.11.0/src/policy/policy.cpp#L92-L99).
 
 [^near-mpc]: NEAR, [Chain Signatures Now Run Entirely Inside TEEs](https://www.near.org/blog/chain-signatures-tee), 23 October 2026.
 
