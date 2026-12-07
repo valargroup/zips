@@ -1463,11 +1463,14 @@ Sapling spend and Orchard protocol action counts are already constrained by
 consensus to be less than $2^{16}$. [#protocol-txnconsensus]_ The limit of
 65,536 on ``tx_in_count`` and on ``pq_in_count`` in `Transparent Effecting
 Data`_ keeps each transparent input index below $2^{16}$. Without that limit,
-the bound would rest on the block size limit. [#protocol-blockheader]_ The
-smallest complete legacy input takes 43 bytes and the smallest complete PQ
-input takes 45 bytes. A block size limit of 3,000,000 bytes would therefore
-admit more than 65,536 inputs of either kind in one transaction. Validity at
-index 65,536 would then depend on whether the input checks a signature.
+the bound would rest on the size of a transaction, which today cannot exceed
+the block size limit of 2,000,000 bytes. [#protocol-blockheader]_ The smallest
+complete legacy input takes 43 bytes and the smallest complete PQ input takes
+45 bytes. A transaction of about 2.82 MB could therefore hold more than 65,536
+legacy inputs, and one of about 2.95 MB more than 65,536 PQ inputs. A block
+size increase that also raised the transaction size limit would admit such
+transactions. Validity at index 65,536 would then depend on whether the input
+checks a signature.
 
 The transaction identifier and the three aggregate input digests can each be
 computed once per transaction and reused for every signature. The aggregate
