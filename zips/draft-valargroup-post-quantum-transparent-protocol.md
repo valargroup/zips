@@ -547,10 +547,15 @@ of a PQ input is the smaller of:
   pushed data; and
 * the check budget of the input, as in [Check budget].
 
-Counting stops at the first push that carries more than 520 bytes or runs
-past the end of the body. Such a body breaks rule 2 of [Evaluation]. A PQ
-input whose input script reveals no body that hashes to the commitment of
-the coin it spends contributes nothing; it breaks [Input script].
+Counting reads the body as rules 1 and 2 of [Evaluation] do, and stops at
+the first instruction that breaks one of them: a byte in opcode position
+that [Opcode table] does not define, or a push that carries more than
+520 bytes, runs past the end of the body or does not use its shortest
+encoding. A checking opcode after that point is not counted. Such a body
+makes its input invalid, so where counting stops does not affect whether a
+block is valid. A PQ input whose input script reveals no body that hashes
+to the commitment of the coin it spends contributes nothing; it breaks
+[Input script].
 
 A PQ output contributes nothing. The legacy counting procedure is not
 applied to a PQ input script or to a body.
