@@ -537,13 +537,26 @@ Until then the typecode is provisional.
 
 | Typecode | Description | R0 | R2 `zu` | R2 `tu` |
 |----------|-------------|----|---------|---------|
-| `0x04` | Post-quantum pay-to-script-hash, format 0 | open | no | yes |
+| `0x04` | Post-quantum pay-to-script-hash, format 0 | no | no | yes |
 
 The R0 and R2 columns cover Unified Addresses. Typecode `0x04` is also
 permitted in a Revision 2 Unified Incoming Viewing Key (UIVK), as specified
 in [Unified Incoming Viewing Key item]. It is not permitted in a Unified
 Full Viewing Key (UFVK) under this ZIP. Support for PQ receivers in UFVKs
 is deferred to a future proposal.
+
+Producers MUST NOT include typecode `0x04` in a Revision 0 Unified Address,
+a Revision 0 UIVK, or a UFVK of any revision. Consumers that implement this
+ZIP MUST reject a Unified Address, UIVK or UFVK that violates this rule,
+whatever the length of the item's data.
+
+A Revision 2 Unified Address, UIVK or UFVK string follows the case and
+padding rules that BIP 350 [^bip-0350] keeps from BIP 173 [^bip-0173].
+Consumers MUST decode an all-uppercase string as its lowercase form, and
+MUST reject a string that mixes uppercase and lowercase characters.
+Consumers MUST reject a string whose conversion from 5-bit groups to bytes
+leaves more than four bits, or any non-zero bit, after the last whole
+byte. Producers MUST write the string in lowercase, with those bits zero.
 
 * **Data.** The data is 33 bytes: the `scheme` byte and then the 32-byte
   `commitment` of the PQ output that pays the receiver. Consumers MUST
@@ -597,6 +610,15 @@ framed by the typecode and length fields of ZIP 316, with no separate
 count. Consumers MUST reject an item with empty data, or with data whose
 length is not a multiple of 33.
 
+The item holds at most 65,536 entries ($N \leq 65536$), which is
+2,162,688 bytes of data, and no entry twice. Producers MUST NOT include
+more entries, or two equal entries, in the item. Consumers MUST reject an
+item with more than 65,536 entries, or with two entries whose 33 bytes are
+equal. Two entries with the same `commitment` and different `scheme` bytes
+are distinct. Consumers MUST NOT reject the item, or drop an entry,
+because they do not know the entry's scheme; such an entry keeps its
+index.
+
 A UIVK that contains this item MAY also contain one Orchard incoming
 viewing key item (typecode `0x03`) and Metadata Items. Producers MUST NOT
 include any other viewing key item unless a subsequent ZIP explicitly
@@ -611,7 +633,7 @@ When a Unified Address is derived from the UIVK at diversifier index $j$
 
 * **Index mapping.** The index $j$ is valid for this item if and only if
   $0 \leq j < N$. Derivation then selects $e_j$ as the PQ receiver, the
-  Item `04 | 21 | e_j`.
+  Item `04 | 21 | e_j`, whether or not the Consumer knows its scheme.
 * **List exhaustion.** An index $j \geq N$ is invalid for this item.
   Consumers MUST NOT derive a PQ receiver, or a Unified Address containing
   one, at such an index until the exporter provides a UIVK whose
@@ -620,10 +642,17 @@ When a Unified Address is derived from the UIVK at diversifier index $j$
   receivers it was given, and cannot derive further ones. When the exporter
   provides an updated UIVK for the same account, it MUST keep
   every earlier entry at its index and append new entries at the end. On
-  reimport for the same account, a wallet MUST reject a UIVK whose list
-  changes an entry at an index it already knows, and SHOULD add any new
-  entries while continuing to watch the earlier ones. Reimporting the same
-  list changes nothing.
+  reimport for the same account, a wallet compares the reimported list
+  with the list it holds at every index the two share. If the reimported
+  list equals the held list or is a prefix of it, the reimport changes
+  nothing. If it holds every held entry at its index and more entries
+  after them, the wallet SHOULD add the new entries while continuing to
+  watch the earlier ones. If any shared index holds a different entry, the
+  wallet MUST reject the reimport. An equal entry $e_0$ can point a wallet
+  to a candidate account, but it does not show that both lists belong to
+  that account. A wallet MUST establish from its own account records that
+  a reimport is for the same account, and MUST NOT extend a list without
+  an authorized import.
 
 For example, let $A$, $B$ and $C$ be three distinct 33-byte entries. Two
 wallets that import the first export and then the second derive the same
@@ -640,6 +669,9 @@ Second export (N = 3):   04 | 63 | A | B | C
   index 1  ->  04 | 21 | B   (unchanged)
   index 2  ->  04 | 21 | C
 ```
+
+A wallet that then reimports the first export keeps all three entries,
+because that list is a prefix of the list it holds.
 
 UFVK semantics, including change receivers and the derivation of a UIVK
 from a UFVK, are left to a later proposal.
@@ -711,11 +743,6 @@ script of 15,763 bytes, which allows two checks, and counts 15,808 bytes or
 * **`OP_NOP1` to `OP_NOP10` in a body.** They are no-ops today, and this
   specification and the reference implementation leave them so. Rejecting
   them in a body would keep them available for later use.
-* **Revision 0 Unified Addresses.** Whether a Revision 0 Unified Address
-  may carry typecode `0x04` beside an Orchard receiver. Revision 0 lists
-  its transparent typecodes by number (`0x00` and `0x01`). If the answer is
-  no, a Unified Address with this receiver is always a Revision 2 `tu`
-  address. The reference implementation accepts such a Revision 0 address.
 * **Block size.** The bound on `pq_in_count` below $2^{16}$ relies on the
   2,000,000-byte block size limit. A larger limit would need an explicit
   bound on the count.
@@ -981,6 +1008,15 @@ receivers lets older wallets pay an address that also includes a future
 receiver. Likewise, a wallet can derive an address from the viewing key
 items it recognizes.
 
+A Unified Address with this receiver is always a Revision 2 `tu` address.
+A payment to the receiver is public on chain, and from Revision 2 on,
+the `tu` prefix marks an address whose receivers can leak information on
+chain [^zip-0316]. Revision 0 has only the `u` prefix, which carries no
+such mark. Every set of receivers that may include `0x04` has a
+Revision 2 encoding, so excluding Revision 0 loses no address. Consumers
+reject the item in a UFVK whatever its length, so no UFVK that carries it
+is in use when a later proposal defines its meaning there.
+
 Orchard ranks above the PQ receiver because a shielded payment is private
 now, while a PQ transparent payment is public permanently.
 
@@ -1003,7 +1039,9 @@ unknown-receiver cases.
 A watch-only wallet cannot derive further Bonsai public keys from an
 extended public key. The exporter therefore supplies a finite list.
 Keeping earlier entries at their indices ensures that wallets importing
-the same exports agree on every address they derive.
+the same exports agree on every address they derive. Derivation copies an
+entry without reading its scheme. Two wallets therefore agree on the
+address at each index even when only one of them knows the entry's scheme.
 
 Listing receivers keeps each entry at 33 bytes regardless of the spending
 policy and lets a wallet detect payments without learning the public keys
@@ -1013,6 +1051,15 @@ from the agreed policy. They must exchange the necessary public keys
 separately to construct and verify the list. A watch-only wallet also
 needs more information about the body to estimate the input size and fee
 and to prepare an unsigned transaction for signing.
+
+The list holds at most 65,536 entries, so its data is at most 2,162,688
+bytes. A UIVK with a full list then fits within the 4,194,368 bytes that
+ZIP 316 allows as input to F4Jumble, with about 2 MB left for its other
+items, and every wallet has the same limit. A repeated entry would give
+one receiver two indices, so a watch-only wallet could not tell which
+index a payment went to. A reimported list that is a prefix of the held
+list is an older export of it, so the wallet keeps the entries it already
+watches.
 
 # Deployment
 
@@ -1056,6 +1103,10 @@ review yet [^draft-bonsai]. Deployment of this ZIP depends on that review.
 [^bip-0065]: [BIP 65: OP_CHECKLOCKTIMEVERIFY](https://github.com/bitcoin/bips/blob/master/bip-0065.mediawiki)
 
 [^bip-0342]: [BIP 342: Validation of Taproot Scripts](https://github.com/bitcoin/bips/blob/master/bip-0342.mediawiki)
+
+[^bip-0173]: [BIP 173: Base32 address format for native v0-16 witness outputs](https://github.com/bitcoin/bips/blob/master/bip-0173.mediawiki)
+
+[^bip-0350]: [BIP 350: Bech32m format for v1+ witness addresses](https://github.com/bitcoin/bips/blob/master/bip-0350.mediawiki)
 
 [^FIPS180]: [FIPS 180-4: Secure Hash Standard (SHS). National Institute of Standards and Technology, August 2015.](https://csrc.nist.gov/pubs/fips/180-4/upd1/final)
 
