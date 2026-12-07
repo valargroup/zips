@@ -616,10 +616,13 @@ empty item uses twenty checks and can satisfy consensus. A 21-of-21 spend
 would require a twenty-first check and is invalid.
 
 A wallet MUST NOT commit to a body that it cannot spend under
-[Spending a PQ output]. In particular a body containing a legacy
-signature-checking opcode or requiring more than $\mathsf{MaxInputChecks}$
-non-empty signature checks on every execution path cannot be spent,
-and no rule detects this when the output is created.
+[Spending a PQ output]. In particular a body that breaks rule 1, 2 or 3 of
+[Evaluation] in any branch, such as one containing a legacy
+signature-checking opcode, cannot be spent. Nor can a body that requires
+more than $\mathsf{MaxInputChecks}$ non-empty signature checks on every
+execution path. No consensus rule detects either when the output is
+created. Rules 1 to 3 depend on the body alone, so a wallet can check them
+before it commits to the body.
 
 ## Unified Address receiver
 
