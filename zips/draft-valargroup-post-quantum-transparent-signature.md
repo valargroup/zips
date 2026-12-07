@@ -690,6 +690,10 @@ the secret and the message, as in the deterministic variant of FIPS 205,
 and a regular signer searches for it; and the secret seeds are derived
 with the signer profile as an input.
 
+No published proof covers Bonsai as a whole. The open machine-checked work
+in the Bonsai repository models an earlier 7,860-byte construction and does
+not prove unforgeability [^Bonsai-security].
+
 A verifier walks from the message digest to the public key through FORS
 leaves, one-time chains and tree nodes. A forged signature that reaches the
 right root must leave the values the signer produced somewhere on that
@@ -749,10 +753,15 @@ is sized to cost 160 bits.
 
 The scheme is as strong as the weakest of these. Every tree and chain hash
 takes the key's public seed, and the digest takes the public key, so one
-hash call can aim at only one key. The per-key figure is therefore also
-roughly the chance that some key on the chain is forged, provided every
-key's public seed is its own and unpredictable and every key stays within
-its signing budget (see "Specification"). Secret values come from the
+hash call can aim at only one key, provided every key's public seed is its
+own and unpredictable. An attacker can still read every key's signatures
+from the chain and spend its whole effort on the key whose signing history
+leaves it weakest. Keys at the same signature count differ (see "Measuring
+FORS reuse"): at the regular signing budget, the weakest of 1,000 keys
+holds about 158 bits, and the weakest of 200,000 about 155 bits. The chance
+that some key on the chain is forged therefore follows the weakest key's
+figure, not the average, and only while every key stays within its signing
+budget (see "Specification"). Secret values come from the
 secret seeds through BLAKE2s used as a pseudorandom function, and the
 secret seeds and randomizers through keyed BLAKE2b, so guessing them also
 costs 2¹⁶⁰.
@@ -800,6 +809,11 @@ evaluations in sequence, and FIPS 205 places its parameter sets with
 any fixed depth. The collision open to a dishonest key owner costs a
 quantum attacker less than the 2¹⁰⁶ given above, and is outside the goal
 either way.
+
+The FORS link weakens with use, and its quantum cost falls with it to
+about half the bits in "Measuring FORS reuse". A regular key at 2²⁶
+signatures, 121.0 bits classically, holds about 60.5 against a forger with
+no depth limit. These are generic estimates, not costed quantum circuits.
 
 ## Why 160-bit internal hash values?
 
@@ -905,9 +919,10 @@ it [^SPHINCS+C]. Our instance differs from that paper's in two details. It
 forces one leading bit of the digit hash to zero, where SPHINCS+C may force
 whole digits to zero: the same kind of condition on fewer bits. And it
 separates the digit hash from $\mathsf{F}$ by a label and by input length,
-not by an address type; the two never receive the same input. leanSPHINCS
-uses WOTS+C as its one-time signature too. It was presented in NIST's
-standardization process but is not part of FIPS 205.
+not by an address type; the two never receive the same input. The paper's
+proof does not cover either detail. leanSPHINCS uses WOTS+C as its one-time
+signature too. It was presented in NIST's standardization process but is
+not part of FIPS 205.
 
 **One counter per one-time key.** Every one-time key always signs the same
 value: the FORS public key at its position, or the root of the tree below
@@ -1123,6 +1138,10 @@ that happen to be used more often dominate a forger's chance. In a
 simulation of 100,000 keys per row, the weakest 0.1% of keys hold 158.0
 bits (regular) and 161.2 bits (high-volume) at the budget. Past the
 budgets the keys converge on the average [^Bonsai-security].
+The 160-bit requirement at the signing budgets therefore holds on average
+over keys, not for every key: in the same model, about 0.26% of regular
+keys and about 0.0025% of high-volume keys hold fewer than 160 bits at the
+budget.
 
 ## Parameter selection
 
