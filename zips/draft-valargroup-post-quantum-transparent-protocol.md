@@ -260,7 +260,8 @@ one set of coins.
 
 Both kinds of coin belong to the same transparent chain value pool.
 The "Transparent Bundle" section of ZIP 248 [^zip-0248] defines the
-combined value pool delta.
+combined value pool delta. It also caps the total value of the legacy and
+PQ outputs at $\mathsf{MAX\_MONEY}$.
 
 ### Transaction lock time
 
@@ -443,8 +444,8 @@ invalid if any of the following holds.
 3. A legacy transparent input spends a PQ coin, or a PQ input spends a
    legacy coin.
 4. A PQ input does not satisfy [Spending a PQ output].
-5. The value pool delta of its transparent bundle does not satisfy
-   [Value pool delta].
+5. Its legacy and PQ output values, or the value pool delta of its
+   transparent bundle, do not satisfy [Value pool delta].
 6. It is a coinbase transaction and has `pq_in_count` greater than zero.
 
 In addition:
