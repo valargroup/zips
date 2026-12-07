@@ -487,10 +487,11 @@ before its signature is verified.
 
 The budget counts checks with non-empty signatures, not candidate public
 keys. Checking the same non-empty signature multiple times consumes
-one unit of the budget per check, even if the signature is copied
-using `OP_DUP`. The body size limit in [Input script] and the operation
-limit in [Evaluation] still apply. Each checking opcode counts towards
-the operation limit even when its signature is empty.
+one unit of the budget per check. A body cannot copy a signature, because
+rule 7 of [Evaluation] limits `OP_DUP` to items of at most 520 bytes. The
+body size limit in [Input script] and the operation limit in [Evaluation]
+still apply. Each checking opcode counts towards the operation limit even
+when its signature is empty.
 
 ## Consensus rules
 
@@ -962,9 +963,9 @@ Three rules remove this:
   party from replacing an empty signature with other bytes that evaluate
   to false.
 * The check budget charges each check the size of a signature against the
-  input script. Copying a signature does not increase the check budget.
-  Each additional check of that signature must be covered by other bytes
-  in the input script.
+  input script. A body cannot copy a signature, since `OP_DUP` copies at
+  most 520 bytes. Each check with a non-empty signature therefore consumes
+  a signature that the input script pushes.
 * Legacy consensus limits each `OP_CHECKMULTISIG` to twenty candidate
   keys. PQ bodies have no such opcode. The limit of twenty applies across
   the entire PQ input and counts only checks with non-empty signatures.
