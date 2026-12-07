@@ -166,8 +166,7 @@ restored from the seed then watches every key that the original wallet gave
 out.
 
 This ZIP also gives the rules by which a wallet finds payments to these
-receivers, counts their confirmations, spends them, and counts the
-signatures that each key makes.
+receivers, counts their confirmations and spends them.
 
 
 # Motivation
@@ -235,7 +234,6 @@ do not give:
 * A wallet restored from the seed watches every receiver that the original
   wallet gave out or paid change to.
 * A change of the window size or the settlement depth changes no key.
-* A wallet limits the signatures that it makes with each key.
 
 
 # Non-requirements
@@ -246,10 +244,9 @@ do not give:
   payments.
 * The encoding of a signing request, and the transport between a wallet
   and a separate signing device.
-* A signing count that several wallets with the same seed share.
-* Conformance tests. The draft ZIP "Post-Quantum Transparent Wallets:
-  Rules and Conformance Properties" [^draft-pq-wallet] gives conformance
-  properties for wallets.
+* Accounting for the signing budget of a Bonsai key. The draft ZIP
+  "Post-Quantum Transparent Wallets: Rules and Conformance Properties"
+  [^draft-pq-wallet] covers it.
 * Keys that do not come from a wallet seed, such as imported keys.
 
 
@@ -516,30 +513,6 @@ for a signing request:
 3. Build the signing context of each signed message from the network that
    the signer is configured for [^draft-pq-protocol]. Refuse a key origin
    that names another network.
-
-## Signing budget
-
-Each spend of a PQ output uses one signature of the key of that output.
-The signing budget of a key covers the signatures of every wallet that
-holds the key [^draft-bonsai].
-
-A full wallet MUST keep a signing count for each key, under the following
-rules:
-
-1. The wallet MUST add one to the count of a key, in storage that survives
-   a restart, before its signer starts to compute a signature with that
-   key.
-2. The wallet MUST NOT lower a count. The count stays when a signature
-   fails, when the user cancels the transaction, when a broadcast fails,
-   and when the transaction is never mined.
-3. The wallet MUST store each signature with its key and its message
-   before it uses the signature. When the wallet needs a signature for the
-   same key and message again, it MUST use the stored signature, and MUST
-   NOT add to the count. A different message needs a new signature.
-4. The wallet MUST NOT sign with a key whose count has reached the signing
-   budget of the key.
-5. A wallet that does not have the stored counts of an account, such as a
-   wallet restored from the seed, starts each count at zero.
 
 ## Test vectors
 
@@ -815,29 +788,6 @@ every fault. valargroup/zips#35 proposes a stronger rule for signers
 [^zips-35].
 </details>
 
-<details>
-<summary>
-
-## Rationale for the signing budget
-</summary>
-
-No verifier can see how many signatures a key has made, so only the signers
-of a key can keep it within its signing budget [^draft-bonsai].
-
-The count rises before the signer computes, and never falls. A server can
-obtain signatures that never reach the block chain. It can drop a
-broadcast, or report a failure so that the user sends the payment again.
-The signing budget assumes that an attacker sees every signature. Each
-signature therefore counts once it is computed, whether or not a block
-contains it [^wl-478].
-
-A wallet counts only the signatures of its own signer. A wallet restored
-from the seed does not know the count of the original wallet, and the
-signing budget covers both [^draft-bonsai]. This ZIP specifies no count
-that such wallets share. A wallet that gives out a new receiver for each
-payment stays far below the signing budget in each of them.
-</details>
-
 
 # Open questions
 
@@ -916,7 +866,7 @@ wallet is an application on an earlier commit of them, for Regtest only
 | The Orchard receiver at the diversifier index of the key | A new Orchard receiver at a diversifier index of its own. |
 | An issued receiver is shown again only with the user's consent | When every index in the window is issued, the wallet shows again the newest issued receiver that has no payment. |
 | PQ list export | Not implemented. |
-| [Counting confirmations], [Signer checks] and [Signing budget] | Not implemented at that commit. Open pull requests add them [^wl-478] [^zips-47]. |
+| [Counting confirmations] and [Signer checks] | Not implemented at that commit. Open pull requests add them [^wl-478] [^zips-47]. |
 
 The implementation follows [Finding payments] and [Spending].
 
