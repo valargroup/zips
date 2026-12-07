@@ -1251,9 +1251,9 @@ Ledger Nano S Plus [^evidence-site-benchmarks] [^evidence-ledger-slh-dsa-sha2]
 | Parameter set | Hash bits | Signature bytes | Ledger signing | Verifier work |
 |---------------|----------:|----------------:|---------------:|--------------:|
 | **Bonsai** | 160 | 7,812 | 12.1 s | 1× |
-| SLH-DSA-SHA2-128s | 128 | 7,856 | 332 s | 2.8× |
+| SLH-DSA-SHA2-128s | 128 | 7,856 | 332 s | 2.6× |
 | SLH-DSA-SHA2-192s | 192 | 16,224 | 652 s | 4.0× |
-| SLH-DSA-SHA2-128f | 128 | 17,088 | 16.7 s | 7.7× |
+| SLH-DSA-SHA2-128f | 128 | 17,088 | 16.7 s | 7.5× |
 | SLH-DSA-SHA2-192f | 192 | 35,664 | 29.6 s | 11.3× |
 | leanSPHINCS, SHA-256 in place of Keccak-256 | 128 | 7,740 | 76.0 s | 0.6× |
 
@@ -1263,7 +1263,11 @@ $\mathsf{F}$ with hand-written assembly. The SLH-DSA sets signed once each
 and leanSPHINCS ten times, all with library SHA-256. Assembly about halves
 such times on this device [^Bonsai-hash-comparison], which leaves the small
 sets at minutes and the fast sets no smaller. Verifier work is modeled in
-hash blocks [^evidence-bonsai-model].
+hash blocks [^evidence-bonsai-model], with the hash functions that FIPS 205
+assigns to each SLH-DSA set: SHA-256 for every hash of the 128-bit sets, and
+SHA-512 for the hashes that build tree nodes and compress public keys in the
+192-bit sets [^FIPS205]. The cited model prices those hashes of the 128-bit
+sets as SHA-512 blocks too, which gives 2.8× and 7.7×.
 
 **SLH-DSA.** The standard sets plan for 2⁶⁴ signatures per key, far more
 than any wallet makes. The small sets take five to eleven minutes to sign
