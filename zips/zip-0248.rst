@@ -1660,6 +1660,14 @@ of the total value of its transparent outputs; the value that those outputs
 consume is contributed to the transparent transaction value pool by the
 coinbase bundle and the fee bundle.
 
+The total value of the transparent outputs MUST NOT exceed
+$\mathsf{MAX\_MONEY}$. This total is a sum over the integers. An
+implementation MUST compute it with checked arithmetic and MUST NOT let it
+wrap. Each output value is at most $\mathsf{MAX\_MONEY}$. Adding the values
+in order and rejecting the transaction once the running total exceeds
+$\mathsf{MAX\_MONEY}$ therefore never overflows a signed 64-bit integer. An
+output of value zero remains valid.
+
 Transparent Effecting Data
 ''''''''''''''''''''''''''
 

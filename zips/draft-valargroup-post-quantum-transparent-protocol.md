@@ -260,7 +260,8 @@ one set of coins.
 
 Both kinds of coin belong to the same transparent chain value pool.
 The "Transparent Bundle" section of ZIP 248 [^zip-0248] defines the
-combined value pool delta.
+combined value pool delta. It also caps the total value of the legacy and
+PQ outputs at $\mathsf{MAX\_MONEY}$.
 
 ### Transaction lock time
 
