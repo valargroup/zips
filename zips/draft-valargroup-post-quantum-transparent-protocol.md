@@ -713,9 +713,9 @@ script of 15,763 bytes, which allows two checks, and counts 15,808 bytes or
   would require a per-scheme limit.
 * **`OP_NOP1` and `OP_NOP3` to `OP_NOP10` in a body.** `OP_NOP2` is
   `OP_CHECKLOCKTIMEVERIFY`, which [Evaluation] enforces. The others are
-  no-ops today, and this
-  specification and the reference implementation leave them so. Rejecting
-  them in a body would keep them available for later use.
+  no-ops today, and this specification and the reference implementation
+  leave them so. Rejecting them in a body would keep them available for
+  later use.
 * **Revision 0 Unified Addresses.** Whether a Revision 0 Unified Address
   may carry typecode `0x04` beside an Orchard receiver. Revision 0 lists
   its shielded typecodes by number (`0x02` and `0x03`). If the answer is
@@ -855,8 +855,8 @@ script does not guarantee:
 Under those rules and the 201-operation limit, one script could run 191
 checks, and a legacy input can run two such scripts: its `scriptSig` and
 the script of the coin it spends. A per-input limit in relay policy does
-not help, since a block
-producer may include any transaction that satisfies consensus.
+not help, since a block producer may include any transaction that
+satisfies consensus.
 
 Four rules remove this:
 
