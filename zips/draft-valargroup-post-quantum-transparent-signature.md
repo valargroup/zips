@@ -645,6 +645,16 @@ can give a public key that the honest key cannot reproduce, and so an
 address whose funds the owner cannot spend after a restart. The rule on
 export catches this.
 
+The rule is a requirement on every signer, not an option, for four
+reasons. A fault breaks the key for good: once a one-time key has signed
+two values, a few such signatures allow a forgery of any message
+[^CMP18], and every coin the key controls is at risk. A fault needs no
+attacker: a voltage glitch or a flipped bit in memory is enough. The
+faulty signature becomes public when its transaction is broadcast, so
+anyone can use it. No verifier can tell whether a signer computed a
+signature twice, so a user cannot see whether a wallet or device has the
+defence. Only a rule that every signer follows protects every user.
+
 The cost is a second computation of each signature. In software, a signer
 that follows the release rule takes about twice the signing time of one
 that does not. This cost is why the hardware latency target awaits
