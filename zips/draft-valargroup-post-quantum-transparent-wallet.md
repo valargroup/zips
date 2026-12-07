@@ -1961,9 +1961,10 @@ that close it:
   Let a device that signs whole PCZTs on its own sign until it refuses,
   with a test build that lowers its copy share.
 * **Pass condition:** Each signing copy signs once at one below the copy
-  share, and then refuses with no computation. The restored wallet makes at
-  most the copy share minus $k$ signatures. The device refuses at its own
-  copy share, whatever its host has charged.
+  share, and then refuses with no computation. The restored wallet is a new
+  signing copy: it signs until its own count reaches the copy share, and
+  then refuses. It does not charge the $k$ spends on chain to its share.
+  The device refuses at its own copy share, whatever its host has charged.
 * **Negative control:** A wallet that limits each signing copy to the whole
   budget lets two copies of one seed make twice the budget with one key. A
   device that keeps no count of its own signs without limit while its host
