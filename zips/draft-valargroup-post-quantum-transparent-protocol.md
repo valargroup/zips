@@ -118,7 +118,10 @@ The integration has three goals beyond carrying a larger signature:
 # Requirements
 
 * A recipient can receive transparent funds that only a Bonsai signature
-  can spend. No ECDSA signature, alone or in combination, can spend them.
+  can spend, by committing to a body that requires one, such as the
+  single-key body. No ECDSA signature, alone or in combination, can spend a
+  PQ coin. A body that checks no signature, such as the empty body or
+  `OP_1`, is valid and lets anyone spend the coin.
 * An output whose format and scheme no rules define is invalid in the
   transaction that creates it.
 * Software that does not implement this ZIP rejects any transaction that
@@ -745,12 +748,14 @@ script of 15,763 bytes, which allows two checks, and counts 15,808 bytes or
 * **Argument size.** $\mathsf{MaxArgumentBytes}$ is the size of one
   Bonsai signature and its hash type. A scheme with larger signatures
   would require a per-scheme limit.
-* **`OP_NOP1` to `OP_NOP10` in a body.** They are no-ops today, and this
-  specification and the reference implementation leave them so. Rejecting
-  them in a body would keep them available for later use.
+* **`OP_NOP1` and `OP_NOP3` to `OP_NOP10` in a body.** `OP_NOP2` is
+  `OP_CHECKLOCKTIMEVERIFY`, which [Evaluation] enforces. The others are
+  no-ops today, and this specification and the reference implementation
+  leave them so. Rejecting them in a body would keep them available for
+  later use.
 * **Revision 0 Unified Addresses.** Whether a Revision 0 Unified Address
   may carry typecode `0x04` beside an Orchard receiver. Revision 0 lists
-  its transparent typecodes by number (`0x00` and `0x01`). If the answer is
+  its shielded typecodes by number (`0x02` and `0x03`). If the answer is
   no, a Unified Address with this receiver is always a Revision 2 `tu`
   address. The reference implementation accepts such a Revision 0 address.
 * **Block size.** The bound on `pq_in_count` below $2^{16}$ relies on the
@@ -965,11 +970,13 @@ script does not guarantee:
 * A script can copy a stack item for one byte, so one supplied signature
   can be checked repeatedly.
 
-Under those rules and the 201-operation limit, one input could run 182
-checks. A per-input limit in relay policy does not help, since a block
-producer may include any transaction that satisfies consensus.
+Under those rules and the 201-operation limit, one script could run 191
+checks, and a legacy input can run two such scripts: its `scriptSig` and
+the script of the coin it spends. A per-input limit in relay policy does
+not help, since a block producer may include any transaction that
+satisfies consensus.
 
-Three rules remove this:
+Four rules remove this:
 
 * `OP_CHECKPQSIGADD` replaces multisig, as `OP_CHECKSIGADD` does in
   BIP 342 [^bip-0342]. Each signature is paired with its key by position,
