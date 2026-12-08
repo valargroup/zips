@@ -111,9 +111,11 @@ The integration has three goals beyond carrying a larger signature:
 * A Unified Incoming Viewing Key that carries PQ receivers lets its
   holder recognize every payment to those receivers, and links them as
   belonging to one account. The payments themselves are already public.
-* Bonsai signatures can reveal, after a few signatures from one key, which
-  of its two signer profiles the key uses. See the Privacy Implications of
-  the Bonsai draft [^draft-bonsai].
+* Bonsai signatures can reveal, after a few signatures from one key, the
+  key's pruning size: how much of its hypertree the key builds, which
+  suggests whether it belongs to a hardware wallet or phone or to a
+  service. See the Privacy Implications of the Bonsai draft
+  [^draft-bonsai].
 
 # Requirements
 
