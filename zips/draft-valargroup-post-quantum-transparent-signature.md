@@ -10,9 +10,9 @@
 
 # Terminology
 
-The key words "MUST", "MUST NOT" and "SHOULD" in this document are to be
-interpreted as described in BCP 14 [^BCP14] when, and only when, they
-appear in all capitals.
+The key words "MUST", "MUST NOT", "SHOULD", "RECOMMENDED", "NOT
+RECOMMENDED" and "MAY" in this document are to be interpreted as described
+in BCP 14 [^BCP14] when, and only when, they appear in all capitals.
 
 * **SLH-DSA**: the stateless hash-based signature standard specified in
   FIPS 205 [^FIPS205], derived from SPHINCS+ [^SPHINCS+].
@@ -32,13 +32,18 @@ appear in all capitals.
   subset of positions, retrying the randomizer until the message digest
   selects one. Verifiers accept both kinds of signature the same way (see
   "Hypertree pruning").
-* **Regular profile**: the pruned signer, for hardware wallets and phones.
-* **High-volume profile**: the unpruned signer, for exchanges, mining pools
-  and other very active servers.
+* **Pruning size**: a byte $b$ from 9 to 16, fixed when a key is generated:
+  the height of the slice of the top tree that the key builds. A key with
+  $b < 16$ also prunes one level of each lower tree. A key with $b = 16$
+  prunes nothing.
+* **Regular key**: a key with pruning size 9, for hardware wallets and
+  phones.
+* **High-volume key**: a key with pruning size 16, for exchanges, mining
+  pools and other very active servers.
 * **Public seed**: the first half of a public key. Every tree and chain
   hash of the key takes it as input.
-* **Signing budget**: the number of signatures a key may make: 2²¹ for a
-  regular key and 2²⁸ for a high-volume key.
+* **Signing budget**: the number of signatures a key may make, set by its
+  pruning size: from 2²¹ for a regular key to 2²⁸ for a high-volume key.
 
 
 # Abstract
@@ -55,10 +60,12 @@ and a three-layer hypertree of heights 16, 8 and 8 from the top.
 
 Hash-based signatures have a key lifetime property which establishes a
 number of signatures threshold at which security starts to gradually
-degrade. For this reason, we make one scheme serve two kinds of signer.
-A regular signer has a shorter lifetime; it builds only part of the structure,
-leading to faster key setup and signing. A high-volume signer performs full hashing;
-it is tailored for exchanges, mining pools and other servers. Verifiers treat both the same.
+degrade. For this reason, each key fixes a pruning size: how much of the
+structure it builds. A regular key has a shorter lifetime; it builds only
+part of the structure, leading to faster key setup and signing. A
+high-volume key performs full hashing; it is tailored for exchanges, mining
+pools and other servers. Sizes between the two are valid for signers with
+other constraints. Verifiers treat every size the same.
 
 The Post-Quantum Transparent Protocol draft [^draft-pq-protocol] specifies the application of this scheme.
 
@@ -92,12 +99,15 @@ in under 15 seconds (see "Rationale").
 
 # Privacy Implications
 
-* **Profile.** A regular signer uses only positions whose 9 fixed bits are
-  zero, and a high-volume signer uses all positions. After a few
-  signatures from one key, an observer can tell which profile it uses, and
-  so whether it more likely belongs to a hardware wallet or phone or to a
-  service. A single signature has a 1 in 512 chance of looking regular when
-  it is not.
+* **Pruning size.** A key with pruning size $b < 16$ uses only positions
+  whose $18 - b$ fixed bits are zero: 9 bits for a regular key. A
+  high-volume key uses all positions. Each signature's position bounds its
+  key's pruning size from below, and after a few signatures from one key an
+  observer can tell the size, and so whether the key more likely belongs to
+  a hardware wallet or phone or to a service. A single signature from a
+  high-volume key has a 1 in 512 chance of looking regular. Sizes 10 to 15
+  are expected to be rare, so a key that uses one may stand out from other
+  keys.
 
 # Requirements
 
@@ -107,8 +117,9 @@ in under 15 seconds (see "Rationale").
 * A signer keeps no state: a key restored from its seed on any number of
   devices signs safely.
 * A key keeps that security, on average over the signing histories it could
-  have, for at least 2²¹ signatures made by a hardware wallet or phone, and
-  at least 2²⁸ made by a server.
+  have, for at least 2²¹ signatures made by a hardware wallet or phone
+  with a regular key, and at least 2²⁸ made by a server with a high-volume
+  key.
 * On a Ledger Nano S Plus, key setup and 90% of signatures each take at most
   15 seconds, including transfer over USB.
 * A key generated on a phone can be imported into a hardware wallet.
@@ -230,7 +241,8 @@ of byte sequences of any length.
 | $d$ | 3 | Hypertree layers. Layer 0 is the bottom and layer 2 the top. |
 | $h_0, h_1, h_2$ | 8, 8, 16 | Height of the XMSS trees in each layer |
 | $h$ | 32 | Total height, $h_0 + h_1 + h_2$ |
-| $g_0, g_1, g_2$ | 7, 7, 9 | Live height of each layer for a regular key, which builds only the leftmost $2^{g_\lambda}$ leaves of a tree |
+| $g_0, g_1$ | 7, 7 | Live height of layers 0 and 1 when a key prunes |
+| $b_{\min}$ | 9 | Smallest pruning size, and so the smallest live height of layer 2 |
 | $\ell$ | 53 | Chains per one-time key, each carrying a digit from 0 to 7 |
 | $\sigma$ | 232 | Required sum of the 53 digits |
 
@@ -250,8 +262,25 @@ It is the $\mathsf{BLAKE2b}$ hash of the parameter block $P$, which encodes
 these parameters and labels and names the hash used for tree nodes (see
 "Rationale for the secret seeds").
 
-A key has one of two modes, encoded as a byte: $\mathsf{mode} = 0$ for the
-regular profile and $\mathsf{mode} = 1$ for the high-volume profile.
+A key has a pruning size $b$, encoded as one byte, with
+$b_{\min} \leq b \leq 16$. It sets the key's live height $g_\lambda$ in each
+layer $\lambda$:
+
+* In layer 2, $g_2 = b$.
+* In layers 0 and 1, $g_0 = g_1 = 7$ if $b < 16$, and $g_0 = g_1 = 8$, the
+  full height, if $b = 16$.
+
+A key builds only the leftmost $2^{g_\lambda}$ leaves of each tree, those
+with indices 0 to $2^{g_\lambda} - 1$ (see "Hypertree pruning"). A key with
+$b = 16$ builds every tree in full.
+
+Pruning size 9 is RECOMMENDED for hardware wallets and phones, and 16 for
+exchanges, mining pools and other very active servers. A key with pruning
+size 9 is a *regular key*, and a key with pruning size 16 a *high-volume
+key*. Pruning sizes 10 to 15 are valid but NOT RECOMMENDED. A signer MAY
+use one where neither recommended size fits, such as a custodian that
+signs through multi-party computation (see "Rationale for the pruning size
+byte").
 
 ## Addresses
 
@@ -363,7 +392,7 @@ No two hash calls can share an input. The calls are:
 | $I$ | $\mathsf{BLAKE2b}$ | $\mathsf{msgLabel}$, $R$, $\mathsf{PK}$, $M$ | 80 + length of $M$ |
 | $D$ | $\mathsf{BLAKE2b}$ | $\mathsf{dgstLabel}$, $R$, $S$, $I$, 4 zero bytes | 128 |
 | Parameter block | $\mathsf{BLAKE2b}$ | $P$ | 182 |
-| Secret seeds | $\mathsf{BLAKE2b}$ keyed by $K$, 40 bytes | $\mathsf{keyLabel}$, mode, role, $\mathsf{paramHash}$ | 85 |
+| Secret seeds | $\mathsf{BLAKE2b}$ keyed by $K$, 40 bytes | $\mathsf{keyLabel}$, pruning size, role, $\mathsf{paramHash}$ | 85 |
 | Randomizer | $\mathsf{BLAKE2b}$ keyed by $\mathsf{SK.prf}$, 20 bytes | $S$, $\mathsf{msgLabel}$, $M$, counter | 44 + length of $M$ |
 | Derived sibling | $\mathsf{BLAKE2b}$ keyed by $\mathsf{SK.prf}$, 20 bytes | $S$, $\mathsf{siblingLabel}$, $A$ | 69 |
 
@@ -379,8 +408,8 @@ A keyed call starts from a different hash state than an unkeyed one,
 because BLAKE2 sets the key length in its parameter block [^RFC7693]: 0
 for the unkeyed calls, 40 for the seed derivation and 20 for the
 randomizer and the derived siblings. The states differ even where two
-padded keys are the same bytes. The mode and role bytes separate the four
-seed derivations. The two calls under $\mathsf{SK.prf}$ start with $S$ and
+padded keys are the same bytes. The pruning-size and role bytes separate
+the seed derivations under one $K$. The two calls under $\mathsf{SK.prf}$ start with $S$ and
 then differ in their labels.
 
 Among the unkeyed $\mathsf{BLAKE2b}$ calls, $I$ and $D$ begin with different
@@ -412,7 +441,8 @@ matters.
 ## Key generation
 
 Key generation takes a secret $K : \mathbb{B}^{\mathbb{Y}[40]}$, the public
-seed $S : \mathbb{B}^{\mathbb{Y}[20]}$ and a mode.
+seed $S : \mathbb{B}^{\mathbb{Y}[20]}$ and a pruning size $b$. Key
+generation MUST fail if $b$ is below $b_{\min}$ or above 16.
 
 $K$ MUST be kept secret. It MUST be either chosen uniformly at random for
 each key, or derived from the wallet's secrets by a pseudorandom function
@@ -421,15 +451,15 @@ under a derivation path used for no other key.
 $S$ MUST be either chosen uniformly at random for each key, independently of
 every other key, or derived from the wallet's secrets by a pseudorandom
 function under a derivation path used for no other key. No party other than
-the key's owner may choose or influence it. A wallet MUST retain the mode
-with the secrets from which the key was generated, since the same inputs
-give a different key in the other mode.
+the key's owner may choose or influence it. A wallet MUST retain the
+pruning size with the secrets from which the key was generated, since the
+same inputs give a different key at each pruning size.
 
 **Secret seeds.** For $\mathsf{role} = 0$ and $\mathsf{role} = 1$:
 
-$\mathsf{first20}(\mathsf{BLAKE2b}_{K}(\mathsf{keyLabel} \,\|\, \mathsf{mode} \,\|\, \mathsf{role} \,\|\, \mathsf{paramHash}))$
+$\mathsf{first20}(\mathsf{BLAKE2b}_{K}(\mathsf{keyLabel} \,\|\, b \,\|\, \mathsf{role} \,\|\, \mathsf{paramHash}))$
 
-where $\mathsf{mode}$ and $\mathsf{role}$ are single bytes. Role 0 gives
+where $b$ and $\mathsf{role}$ are single bytes, so the input is 85 bytes. Role 0 gives
 $\mathsf{SK.seed}$ and role 1 gives $\mathsf{SK.prf}$, each of type
 $\mathbb{B}^{\mathbb{Y}[20]}$.
 
@@ -458,11 +488,11 @@ bottom layer first.
 | 12 | 4 | Grinding bits | 0 |
 | 16 | 4 | Hypertree layers | 3 |
 | 20 | 4 | Layer 0 height | 8 |
-| 24 | 4 | Layer 0 live height for a regular key | 7 |
+| 24 | 4 | Layer 0 live height when the key prunes | 7 |
 | 28 | 4 | Layer 1 height | 8 |
-| 32 | 4 | Layer 1 live height for a regular key | 7 |
+| 32 | 4 | Layer 1 live height when the key prunes | 7 |
 | 36 | 4 | Layer 2 height | 16 |
-| 40 | 4 | Layer 2 live height for a regular key | 9 |
+| 40 | 4 | Smallest top live height | 9 |
 | 44 | 4 | Bits per digit | 3 |
 | 48 | 4 | Chains per one-time key | 53 |
 | 52 | 4 | Required digit sum | 232 |
@@ -484,8 +514,13 @@ BLAKE2b under the same labels, and a one-time key shared between the two
 would sign roots computed both ways. Naming the hash in $P$ gives the two
 unrelated one-time keys from the same secret.
 
+$P$ is the same for every key. It records the live heights a pruning key
+uses below the top and the smallest top live height, not the top live
+height of any one key: a key's own pruning size enters the derivation
+directly, as its own byte.
+
 Both secret seeds come from the whole of $K$, and the role byte separates
-them. A regular key's derived siblings come from $\mathsf{SK.prf}$ and enter
+them. A pruned key's derived siblings come from $\mathsf{SK.prf}$ and enter
 the roots that one-time keys derived from $\mathsf{SK.seed}$ sign, so the two
 seeds must never be paired differently. Deriving both from one secret makes
 that impossible. The reference implementation takes $K$ as two 20-byte
@@ -510,21 +545,20 @@ secret after all seven steps. The one-time public key, a leaf of the
 hypertree, is $\mathsf{T}$ over the 53 chain ends in order, with type 1 and
 words (leaf, 0, 0).
 
-**Derived siblings.** A regular key does not build the right half of the
-hash tree above its live height in any layer. In its place it uses the
-derived sibling at the address of type 2, at that layer and tree, with
-words $(0, j, 1)$, for each height $j$ from $g_\lambda$ to $h_\lambda - 1$. Its
-own nodes at those heights all have index 0.
+**Derived siblings.** A key does not build the right half of a hash tree
+above the tree's live height $g_\lambda$. In its place it uses the derived
+sibling at the address of type 2, at that layer and tree, with words
+$(0, j, 1)$, for each height $j$ from $g_\lambda$ to $h_\lambda - 1$. Its
+own nodes at those heights all have index 0. Where $g_\lambda = h_\lambda$,
+as in every layer of a key with $b = 16$, there are none.
 
-**Public key.** The top tree is layer 2, tree 0.
-
-* For a high-volume key, the root $\mathsf{PK.root}$ is the root of the full
-  top tree of $2^{16}$ leaves.
-* For a regular key, build leaves 0 to 511 and fold them into the node at
-  height 9 and index 0. Then for each height $j$ from 9 to 15, combine the
-  current node, as the left child, with the derived sibling at words
-  $(0, j, 1)$, into the node at height $j + 1$ and index 0. The node at
-  height 16 is $\mathsf{PK.root}$.
+**Public key.** The top tree is layer 2, tree 0. Build its leaves 0 to
+$2^b - 1$ and fold them into the node at height $b$ and index 0. Then for
+each height $j$ from $b$ to 15, combine the current node, as the left child,
+with the derived sibling at words $(0, j, 1)$, into the node at height
+$j + 1$ and index 0. The node at height 16 is $\mathsf{PK.root}$. For
+$b = 16$ there is no such height, and $\mathsf{PK.root}$ is the root of the
+full top tree of $2^{16}$ leaves.
 
 The public key is $\mathsf{PK} = S \,\|\, \mathsf{PK.root}$, of type
 $\mathbb{B}^{\mathbb{Y}[40]}$.
@@ -532,7 +566,7 @@ $\mathbb{B}^{\mathbb{Y}[40]}$.
 ## Signing
 
 A signature is computed from $\mathsf{SK.seed}$, $\mathsf{SK.prf}$, $\mathsf{PK}$,
-the mode and a message $M : \mathbb{B}^{\mathbb{Y}}$.
+the pruning size $b$ and a message $M : \mathbb{B}^{\mathbb{Y}}$.
 
 The message is signed as given. It is not hashed beforehand, and no
 context string or length is added to it. A transparent spend uses the
@@ -543,10 +577,20 @@ different purposes distinct.
 
 1. **Randomizer and position.** For $c$ from 0 upward, let $R$ be randomizer
    candidate $c$, and compute $D$, the indices $i_t$ and the position $J$.
-   A high-volume signer takes candidate 0. A regular signer takes the first
-   candidate for which $J \mathbin{\&} \mathtt{0xFE008080} = 0$, that is, bits
-   25 to 31, 15 and 7 of $J$ are zero, counting from the least significant
-   bit. If no $c < 2^{32}$ qualifies, signing fails.
+   The signer takes the first candidate for which
+   $J \mathbin{\&} \mathsf{mask}(b) = 0$, where
+
+   $\mathsf{mask}(b) = ((2^{16 - b} - 1) \ll (16 + b)) \mathbin{|} \mathsf{low}(b)$,
+   with $\mathsf{low}(b) = \mathtt{0x00008080}$ if $b < 16$ and 0 if $b = 16$.
+
+   That is, counting from the least significant bit, bits $16 + b$ to 31 of
+   $J$ are zero, so that its leaf in the top tree is below $2^b$, and if
+   $b < 16$ bits 15 and 7 are also zero, so that its leaves in layers 1 and
+   0 are below $2^7$. A regular key has
+   $\mathsf{mask}(9) = \mathtt{0xFE008080}$. A high-volume key has
+   $\mathsf{mask}(16) = 0$ and takes candidate 0. If no $c < 2^{32}$
+   qualifies, signing fails. A signer with $b < 16$ tries $2^{18 - b}$
+   candidates on average.
 2. **FORS.** At the bottom-layer tree $J \gg 8$ and leaf $J \bmod 256$, for each
    tree $t$ from 0 to 17, let $x = 1024t + i_t$. The secret is
    $\mathsf{F}(A, \mathsf{SK.seed})$ with type 6 and words (hypertree leaf, 0, $x$),
@@ -558,10 +602,10 @@ different purposes distinct.
    from $J_\lambda$. Find the smallest counter $c$ for which the digit hash of
    $V$ is valid; if there is none below $2^{32}$, signing fails. Output
    $\mathsf{be32}(c)$, then chain $i$'s secret advanced by $m_i$ steps for each
-   $i$, then the $h_\lambda$ sibling nodes from the leaf up. A regular signer
-   builds the live subtree of each tree and uses derived siblings above it;
-   a high-volume signer builds every tree in full. Set $V$ to the root of
-   the tree.
+   $i$, then the $h_\lambda$ sibling nodes from the leaf up. The signer
+   builds the live subtree of each tree, of height $g_\lambda$, and uses
+   derived siblings above it; with $b = 16$ it builds every tree in full.
+   Set $V$ to the root of the tree.
 
 A signer MUST use the smallest qualifying counter in step 3, at every layer
 of every signature. A parallel search MUST return the smallest qualifying
@@ -578,14 +622,21 @@ held by another device. A signer that takes sibling nodes from a cache MUST
 check that the path they form leads to its own $\mathsf{PK.root}$ before
 releasing any part of a signature that depends on them.
 
-**Signing budget.** A signer MUST NOT make more than $2^{21}$ signatures with
-a regular key or $2^{28}$ with a high-volume key, counted across all copies
-of the key. Nothing in a signature shows how many signatures its key has
-made, so no verifier can enforce the budget. A signer that could exceed the
-regular budget SHOULD use a high-volume key. A signer that could exceed the
-high-volume budget MUST count its signatures in storage that survives
-restarts and restores and is shared by every copy of the key, and MUST stop
-or move to a new key at the budget.
+**Signing budget.** A signer MUST NOT make more signatures with a key than
+the signing budget of its pruning size, counted across all copies of the
+key:
+
+| Pruning size $b$ | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 |
+|------------------|---|----|----|----|----|----|----|----|
+| Signing budget | $2^{21}$ | $2^{22}$ | $2^{23}$ | $2^{23}$ | $2^{24}$ | $2^{25}$ | $2^{26}$ | $2^{28}$ |
+
+Nothing in a signature shows how many signatures its key has made, so no
+verifier can enforce the budget. A signer that could exceed the budget of
+its pruning size SHOULD use a key with a larger one, in practice a
+high-volume key. A signer that could exceed the high-volume budget MUST
+count its signatures in storage that survives restarts and restores and is
+shared by every copy of the key, and MUST stop or move to a new key at the
+budget.
 
 The budget is not a cliff. Past it a key loses security gradually: a regular
 key at eight times its budget still holds about 141 bits (see "Measuring
@@ -620,7 +671,7 @@ Given a public key, a message $M$ and a signature, a verifier:
 5. Accepts if and only if the final $V$ equals $\mathsf{PK.root}$.
 
 A verifier MUST NOT reject a signature because its position is not one a
-regular signer uses, or because its counter is not the smallest qualifying
+pruning key uses, or because its counter is not the smallest qualifying
 one.
 
 Every valid signature costs the verifier 139 chain steps and one digit hash
@@ -702,8 +753,8 @@ pseudorandom functions; and the message digest behaves as a random
 function of its input. Two smaller differences come with the four changes
 and are covered where they arise: the randomizer is always derived from
 the secret and the message, as in the deterministic variant of FIPS 205,
-and a regular signer searches for it; and the secret seeds are derived
-with the signer profile as an input.
+and a pruning signer searches for it; and the secret seeds are derived
+with the pruning size as an input.
 
 A verifier walks from the message digest to the public key through FORS
 leaves, one-time chains and tree nodes. A forged signature that reaches the
@@ -771,7 +822,7 @@ is sized to cost 160 bits.
   earlier signatures for different trees ("interleaved") [^SPHINCS+].
   Unlike the other properties, this one weakens as the key signs. The FORS
   layout keeps it at 160 bits, on average over a key's signing histories,
-  up to each profile's signing budget, and lets it fall gradually after
+  up to the signing budget of each pruning size, and lets it fall gradually after
   that (see "Measuring FORS reuse").
 * **One set of digits per one-time key.** The forger has found a second
   value whose digit hash agrees with a signed one in all 160 bits: the
@@ -780,7 +831,7 @@ is sized to cost 160 bits.
   of SPHINCS+C [^SPHINCS+C]. It holds while each one-time key releases a
   single set of digits, which the smallest-counter rule guarantees (see
   "Fixed digit sum").
-* **Derived siblings of a regular key.** The forger has signed at a
+* **Derived siblings of a pruned key.** The forger has signed at a
   position the signer never uses, which takes an input to $\mathsf{H}$
   whose output is a given pseudorandom 160-bit value (see "Hypertree
   pruning").
@@ -803,8 +854,9 @@ signature will reveal, and cannot prepare two messages in advance that
 share a digest. A forger needs a fresh digest whose 212 bits land on
 revealed leaves, which is the ITSR bound above, not a collision.
 
-A regular signer publishes the first randomizer candidate whose position
-lies in its slice, the 2²³ positions it uses. Each candidate is a
+A pruning signer publishes the first randomizer candidate whose position
+lies in its slice: the $2^{b + 14}$ positions it uses, 2²³ for a regular
+key. Each candidate is a
 pseudorandom function of the message under $\mathsf{SK.prf}$, and the
 candidates it passes over are never published. The one it keeps is therefore
 a pseudorandom value conditioned only on where its own digest lands, and an
@@ -997,34 +1049,56 @@ add them without a change to this specification. Computing every tree
 twice roughly doubles signing time [^Bonsai-security]. The timings in this
 document are for a signer without that defence.
 
-## Signer profiles and signing budget
+## Pruning sizes and signing budget
 
 Most keys sign rarely: 99% of Zcash transparent keys have signed at most
 321 times [^evidence-zcash-key-usage]. The keys that sign the most, up to
 about 2²⁶ times, belong to exchanges, mining pools and funds, which run
 servers [^evidence-zcash-key-usage] [^evidence-ethereum-key-usage]. We
-therefore define two signer profiles over one signature format. A regular
-signer, for hardware wallets and phones, prunes the hypertree. A
-high-volume signer, for exchanges, mining pools and other very active
+therefore let each key choose how much of the hypertree it builds, its
+pruning size, over one signature format, and recommend two sizes. A
+regular key, for hardware wallets and phones, prunes the hypertree. A
+high-volume key, for exchanges, mining pools and other very active
 servers, builds every tree.
 
-Each profile has a signing budget: 2²¹ signatures for a regular key and
-2²⁸ for a high-volume key. Up to its budget, a key keeps at least 160 bits
-of FORS security, averaged over the signing histories it could have had.
-The chosen layout holds 162.8 bits at the regular budget and 163.5 at the
-high-volume budget, and reaches 160 at about 2.9 million signatures
-(2²¹·⁵) and 462 million (2²⁸·⁸) [^evidence-bonsai-model]. NIST's additional
-SLH-DSA parameter sets limit a key in the same way, to 2²⁴ signatures
-[^SP800-230]. Past its budget a key loses security gradually rather than
-failing. A Ledger signing without pause would need about seven months to
-use up the regular budget.
+Each pruning size has a signing budget (see "Signing budget"): 2²¹
+signatures for a regular key and 2²⁸ for a high-volume key. Up to its
+budget, a key keeps at least 160 bits of FORS security, averaged over the
+signing histories it could have had. The chosen layout holds 162.8 bits at
+the regular budget and 163.5 at the high-volume budget, and reaches 160 at
+about 2.9 million signatures (2²¹·⁵) and 462 million (2²⁸·⁸)
+[^evidence-bonsai-model]. NIST's additional SLH-DSA parameter sets limit a
+key in the same way, to 2²⁴ signatures [^SP800-230]. Past its budget a key
+loses security gradually rather than failing. A Ledger signing without
+pause would need about seven months to use up the regular budget.
 
-We set each budget by the busiest key within its profile, rather than the
-busiest across all wallets. Labelled keys are attributed to a known
-organization, such as an exchange, mining pool or fund. Unlabelled keys
-are not, so the busiest of them stands for the busiest ordinary wallet.
-The bits are those a key with that many signatures would hold in each
-profile.
+Each budget is the largest power of two below the point where a key of
+that size falls to 160 bits. The sizes between the two recommended ones
+fill in the steps. The bits below are computed with the formula in
+"Measuring FORS reuse"; the key setup times are scaled from the 9.6 s a
+Ledger Nano S Plus takes to build 2⁹ one-time keys
+[^Bonsai-measurements].
+
+| Pruning size $b$ | Positions used | Signing budget | Bits at the budget | 160 bits at | Randomizer tries per signature | Ledger key setup |
+|-----:|-----:|-----:|------:|------:|-----:|------|
+| 9 (regular) | 2²³ | 2²¹ | 162.8 | 2²¹·⁵ | 512 | about 10 s |
+| 10 | 2²⁴ | 2²² | 161.8 | 2²²·³ | 256 | about 19 s |
+| 11 | 2²⁵ | 2²³ | 160.8 | 2²³·¹ | 128 | about 38 s |
+| 12 | 2²⁶ | 2²³ | 165.0 | 2²⁴·⁰ | 64 | about 1.3 minutes |
+| 13 | 2²⁷ | 2²⁴ | 164.0 | 2²⁴·⁸ | 32 | about 2.6 minutes |
+| 14 | 2²⁸ | 2²⁵ | 163.0 | 2²⁵·⁶ | 16 | about 5 minutes |
+| 15 | 2²⁹ | 2²⁶ | 162.0 | 2²⁶·⁴ | 8 | about 10 minutes |
+| 16 (high-volume) | 2³² | 2²⁸ | 163.5 | 2²⁸·⁸ | 1 | about 20 minutes |
+
+A key of size 12 reaches 160 bits just below 2²⁴ signatures, so its
+budget is 2²³, the same as at size 11.
+
+We set the two recommended budgets by the busiest key that each
+recommended size serves, rather than the busiest across all wallets.
+Labelled keys are attributed to a known organization, such as an exchange,
+mining pool or fund. Unlabelled keys are not, so the busiest of them stands
+for the busiest ordinary wallet. The bits are those a key with that many
+signatures would hold at each size.
 
 | Key | Signatures | Regular bits | High-volume bits |
 |-----|-----------:|-------------:|-----------------:|
@@ -1043,8 +1117,8 @@ key, the busiest about 4.5 times over. Four keys in the table are past it.
 Three are labelled services: a fund, an exchange hot wallet and a mining
 pool. The fourth is an unlabelled Ethereum sender with 2.5 million
 transactions, more than any wallet signs by hand, and a regular key with
-its history would still hold 161 bits. All four belong on the high-volume
-profile, and the busiest of them has used 17% of that budget. Per-address
+its history would still hold 161 bits. All four belong on high-volume
+keys, and the busiest of them has used 17% of that budget. Per-address
 keys and shared authorization of same-address inputs should keep real
 usage far below either budget.
 
@@ -1054,19 +1128,21 @@ and from Ethereum mainnet senders over the whole history, covering 328.4
 million keys [^evidence-ethereum-key-usage]. The bits are computed with the
 formula in "Measuring FORS reuse" [^evidence-bonsai-model].
 
-**Phones share the hardware-wallet profile.** A phone could afford a
-larger slice, but we give hardware wallets and phones the same regular
-profile by default, unlike leanSPHINCS. A different slice would prevent a
-key generated on a phone from being imported into a hardware wallet.
+**Phones use regular keys too.** A phone could afford a larger slice, but
+we recommend the same pruning size for hardware wallets and phones, unlike
+leanSPHINCS. A hardware wallet takes twice as long to set up an imported
+key for each step of pruning size above 9, so a phone key of a larger
+size would break the 15-second requirement for key setup on import.
 
 ### Hypertree pruning
 
 The top tree's 2¹⁶ one-time keys would take a Ledger Nano S Plus about 20
 minutes to build, scaled from the 9.6 s it takes to build 2⁹ of them
-[^Bonsai-measurements]. A regular signer therefore fixes some bits of the
-position and signs only from positions that have them. It builds only the
-parts of the trees those positions use, and retries the randomizer until
-the message digest selects one of them.
+[^Bonsai-measurements]. A key with a pruning size $b$ below 16 therefore
+fixes some bits of the position and signs only from positions that have
+them. It builds only the parts of the trees those positions use, and
+retries the randomizer until the message digest selects one of them. For a
+regular key:
 
 | Layer | Height | Pruned bits | Keys built | Saves |
 |-------|-------:|------------:|-----------:|-------|
@@ -1074,14 +1150,18 @@ the message digest selects one of them.
 | Middle | 8 | 1 | 2⁷ of 2⁸ | Signing time |
 | Bottom | 8 | 1 | 2⁷ of 2⁸ | Signing time |
 
-FORS is not pruned. The 9 fixed bits take 2⁹ = 512 randomizer tries per
-signature on average. Each try hashes the message, so for the short message
+A key of pruning size $b < 16$ prunes $16 - b$ bits of the top layer and
+the same one bit of each lower layer, and builds $2^b$ of the top tree's
+keys. FORS is not pruned. A regular key's 9 fixed bits take 2⁹ = 512
+randomizer tries per signature on average, and a key of size $b < 16$
+takes $2^{18 - b}$. Each try hashes the message, so for the short message
 of a transparent spend they take under a second on a Ledger.
 
-**A regular key is a smaller hypertree inside the full one.** Its live part
-has heights 9, 7 and 7, with 2²³ positions. Each of its trees is completed
-to full height by derived siblings: seven above the live part of the top
-tree and one above the live part of each lower tree. A derived sibling
+**A pruned key is a smaller hypertree inside the full one.** Its live part
+has heights $b$, 7 and 7, with $2^{b + 14}$ positions: 9, 7 and 7, with 2²³
+positions, for a regular key. Each of its trees is completed to full height
+by derived siblings: $16 - b$ above the live part of the top tree, seven
+for a regular key, and one above the live part of each lower tree. A derived sibling
 stands where the root of an unbuilt subtree would be. It is the output of
 keyed BLAKE2b under the key's secret, so under the pseudorandom-function
 assumption it is, to anyone else, indistinguishable from a random 160-bit
@@ -1090,8 +1170,8 @@ to it as it would to any other node.
 
 A forgery then falls into one of two cases. If its digest selects a position
 inside the slice, every hash on its path is at an address the signer uses,
-and "Security analysis" applies as it stands, to a hypertree of heights 9, 7
-and 7 whose paths carry a few extra fixed siblings. Only the count of FORS
+and "Security analysis" applies as it stands, to a hypertree of heights $b$,
+7 and 7 whose paths carry a few extra fixed siblings. Only the count of FORS
 reuse differs, because the forger's digest can still select any of the 2³²
 positions (see "The budget is smaller" below). If its digest selects a
 position outside the slice, its path starts in a subtree the signer never
@@ -1112,20 +1192,65 @@ Pruning has three further consequences:
 
 * **Verification is unchanged.** The result is an ordinary signature.
 * **The budget is smaller.** A forger's digest can land on any of the 2³²
-  positions, but the key's own signatures fall on only 2²³ of them, so its
-  FORS instances are reused sooner: a regular key reaches 160 bits at
-  2²¹·⁵ signatures, against 2²⁸·⁸ unpruned.
+  positions, but the key's own signatures fall on only $2^{b + 14}$ of
+  them, 2²³ for a regular key, so its FORS instances are reused sooner: a
+  regular key reaches 160 bits at 2²¹·⁵ signatures, against 2²⁸·⁸
+  unpruned.
 * **The signing device must choose the randomizer itself.** A host that
   chose it could search for a harmless and a malicious transaction whose
   digests select the same position and leaves, about 2¹⁰⁶ work by
-  collision search, and have the device sign the harmless one. The 512
-  tries are cheap enough for the device to make itself.
+  collision search, and have the device sign the harmless one. A regular
+  key's 512 tries are cheap enough for the device to make itself.
 
-**Regular and high-volume keys are different keys.** Key generation hashes
-the profile into the secret seeds, and a regular key's root commits to
-derived nodes, so one secret gives a different public key in each profile.
-Giving both profiles one key would require a regular signer to build the
-whole top tree, which is what pruning avoids.
+**Keys of different pruning sizes are different keys.** Key generation
+hashes the pruning size into the secret seeds, and a pruned key's root
+commits to derived nodes, so one secret gives a different public key at
+each size. Giving every size one key would require each signer to build
+the whole top tree, which is what pruning avoids.
+
+**The kept slice is the leftmost one.** A key builds the leaves with the
+smallest indices in each tree, so each node it builds above its live
+height has index 0, and each derived sibling has index 1 at a fixed
+address. Which slice a key keeps does not affect its security; fixing it
+lets the address of every derived sibling follow from the pruning size
+alone.
+
+### Rationale for the pruning size byte
+
+The pruning size is an integer rather than a choice between two named
+profiles because some signers fit neither recommended size. A custodian
+that signs through multi-party computation evaluates every hash on secret
+values jointly among its parties, at a cost far above that of one machine.
+Building all 2¹⁶ one-time keys of a high-volume key's top tree that way
+can be impractical, while a regular key's budget of 2²¹ signatures can be
+too small for the custodian's volume, and its 512 randomizer tries per
+signature are each a joint evaluation. An intermediate size trades between
+the two: a key of size 12 builds 2¹² top one-time keys, a sixteenth of a
+high-volume key's, signs with 64 tries on average, and has a budget of 2²³
+signatures, four times a regular key's. With the size in the key format
+from the start, such a custodian can choose it later without a new key
+format, label or parameter block.
+
+**Why a byte, not one bit.** A one-bit mode can name only two layouts. A
+third would need a new encoding and, since keys would change, a new key
+label. A byte that holds the pruning size itself fits where the mode would
+go, keeps the derivation input at 85 bytes, and states directly what the
+key builds: the live heights, the derived siblings and the position mask
+all follow from it, with no table of named profiles.
+
+**Why 9 is the smallest size.** A smaller slice saves key setup that no
+signer needs: a regular key already sets up within the 15-second
+requirement. It would cost what the requirements protect. A key of size 8
+would use 2²² positions and fall to 160 bits at about 2²⁰·⁶ signatures,
+below the 2²¹ that a hardware wallet must be able to make, and would take
+1,024 randomizer tries per signature. $P$ records the smallest top live
+height, 9, so a key format that allowed smaller sizes would also change
+$\mathsf{paramHash}$.
+
+**Why the lower trees do not depend on the size.** Every size below 16
+prunes one bit of each lower layer, as a regular key does, and only size
+16 builds the lower trees in full. A key then either prunes or does not,
+and $P$, which fixes the lower live heights, covers every size.
 
 ### Measuring FORS reuse
 
@@ -1160,7 +1285,7 @@ For the chosen layout (18 trees of height 10, h = 32), with yearly forgery
 odds per key against the two attackers from "Why 160-bit internal hash
 values?" [^evidence-bonsai-model] [^evidence-attacker-models]:
 
-| Profile, signatures | Bits | Assumed attacker | Physical ceiling |
+| Key, signatures | Bits | Assumed attacker | Physical ceiling |
 |---------------------|-----:|-----------------:|-----------------:|
 | Regular, 2²¹·⁵ | 160 | 1 in 2.4 trillion | 1 in 76 million |
 | Regular, 2²⁴ | 141.6 | 1 in 7.2 million | 1 in 226 |
@@ -1168,7 +1293,7 @@ values?" [^evidence-bonsai-model] [^evidence-attacker-models]:
 | High-volume, 2²⁸·⁸ | 160 | 1 in 2.4 trillion | 1 in 76 million |
 | High-volume, 2³⁰ | 153.8 | 1 in 32 billion | 1 in 1.0 million |
 
-The first row of each profile is where it reaches 160 bits. The budgets,
+The first row of each key is where it reaches 160 bits. The budgets,
 2²¹ and 2²⁸, lie below those rows, at 162.8 and 163.5 bits. Security falls
 fastest past the regular budget: that is the price of its pruned layout.
 Against the assumed attacker, a regular key stays below a 1 in 10 million
@@ -1235,7 +1360,7 @@ trades bytes against signing time and verifier work:
 | Number of layers | 3 | Size: each layer adds a 1,064-byte one-time signature plus its authentication path. |
 | Lower layer heights | 8, 8 | Signing time. A regular signer keeps 2⁷ of each lower tree's 2⁸ keys. |
 | FORS | 18 trees of height 10 | With h = 32, meets both signing budgets, at 3,960 bytes. |
-| Pruning (regular only) | 7 bits of the top layer, 1 bit of each lower layer | Ledger key setup and signing time, for 512 randomizer tries (under a second) per signature. |
+| Pruning (regular key) | 7 bits of the top layer, 1 bit of each lower layer | Ledger key setup and signing time, for 512 randomizer tries (under a second) per signature. |
 | Grinding | None | The search allowed 0 to 12 bits; the chosen layout meets its targets without it. |
 | One-time signatures | Winternitz width 8, 53 chains, digit sum 232, 4-byte counter | See "Fixed digit sum". |
 
@@ -1342,7 +1467,7 @@ would relay and store. The 128-bit sets
 are also below the hash width we require (see "Why 160-bit internal hash
 values?"). We therefore keep the construction and choose our own sizes:
 160-bit values, and a signing budget set by the signature counts keys have
-actually made (see "Signer profiles and signing budget").
+actually made (see "Pruning sizes and signing budget").
 
 **leanSPHINCS.** Ethereum's leanSPHINCS also plans for fewer signatures
 per key [^leanSPHINCS]. Its parameter sets use 128-bit hash values, and it
