@@ -797,10 +797,14 @@ that the rule applies to.
   ``mAuthBundles`` if and only if ``tx_in_count + pq_in_count > 0``.
 
 * For each legacy transparent input whose ``sighashInfo`` specifies sighash
-  variant 0, the ``hash_type`` byte of every nonempty signature supplied to
+  variant 0, every nonempty signature supplied to
   ``OP_CHECKSIG``, ``OP_CHECKSIGVERIFY``, ``OP_CHECKMULTISIG``, or
-  ``OP_CHECKMULTISIGVERIFY`` when validating that input MUST be
-  ``SIGHASH_ALL`` (``0x01``).
+  ``OP_CHECKMULTISIGVERIFY`` MUST consist of exactly one strict DER-encoded
+  ECDSA signature. The opcode parses the entire stack element as the signature
+  and verifies it against the `Variant 0 Signature Digest`_. Any byte appended
+  after the DER signature, including the pre-v7 ``SIGHASH_ALL`` byte
+  (``0x01``), makes the encoding invalid. Empty signatures retain their
+  existing script semantics.
 
 * For each PQ input, the ``sighashInfo`` of the corresponding entry in
   ``pq_in_auth`` MUST specify sighash variant 0.
@@ -1500,12 +1504,16 @@ several reasons:
     that a sighash variant is specified at a per-input level, whereas sighash
     kinds are specified at a per-signature level. The latter can be leveraged in
     P2SH scripts, albeit being tricky to reason about. However, this difference
-    can be eliminated by either defining the future sighash variant to use the
-    sighash kind bytes that remain embedded into scripts, or by leveraging the
+    can be eliminated by defining a future variant that includes a sighash
+    kind in each signature's encoding, or by leveraging the
     ``associatedData`` field to store any additional per-signature metadata
     necessary for the variant.
 
 * TODO collect data about observed usage of non ``SIGHASH_ALL`` sighash kinds.
+
+For legacy ECDSA signatures in v7, the input's variant 0 selector already
+determines what every signature commits to. Omitting the per-signature
+``hash_type`` byte saves one byte per nonempty signature.
 
 The transaction-wide commitments to spent coins preserve the
 hardware-wallet protections of ZIP 244. [#zip-0244]_ The explicit fee defined in
