@@ -180,7 +180,7 @@ protocol specification [#protocol-txnencoding]_:
 ============================================= ====== ====================================================================
 Input                                         Units  Description
 ============================================= ====== ====================================================================
-:math:`\mathit{tx\_in\_total\_size}`          bytes  size of the ``tx_in`` field before v7, or as defined below for v7
+:math:`\mathit{tx\_in\_total\_size}`          bytes  size of the ``tx_in`` field (before v7 only)
 :math:`\mathit{tx\_out\_total\_size}`         bytes  size of the ``tx_out`` field before v7, or as defined below for v7
 :math:`\mathit{nJoinSplit}`                   number the number of Sprout JoinSplits
 :math:`\mathit{nSpendsSapling}`               number the number of Sapling spends
@@ -188,26 +188,26 @@ Input                                         Units  Description
 :math:`\mathit{nA\kern-0.1em ctionsOrchard}`  number the number of Orchard actions
 ============================================= ====== ====================================================================
 
-For a v7 transaction [#zip-0248]_, `Revision 3`_ defines the transparent
-sizes as follows. Exclude the transparent bundle's count fields. If the
-transaction has no transparent bundle, both sizes are zero.
+For a v7 transaction [#zip-0248]_, `Revision 3`_ replaces the input term
+of the transparent contribution with $\mathsf{ceiling}((5 T + P) / 800)$.
+Exclude the transparent bundle's count fields.
 
 * Let $T$ be the total size in bytes of the legacy transparent inputs.
   Count both ``TransparentInputEffecting`` and ``TransparentInputAuth`` for
   each input, including its ``sighashInfo`` field.
 * Let $P$ be the total encoded size in bytes of the PQ inputs, as defined
-  in ZIP 273 [#zip-0273]_. Then
-  $\mathit{tx\_in\_total\_size} = T + \mathsf{ceiling}(P / 5)$.
+  in ZIP 273 [#zip-0273]_.
 * $\mathit{tx\_out\_total\_size}$ is the size in bytes of the ``tx_out``
   field in the transparent bundle's effecting data plus 42 bytes for each
   PQ output [#zip-0273]_.
 
-Equivalently, the input term of the transparent contribution is
-$\mathsf{ceiling}((5 T + P) / 800)$. Combine all inputs before rounding
-to whole actions. For example, 179 legacy input bytes and 1,505 PQ input
-bytes together count as three input actions. One additional PQ byte raises
-the count to four. The larger of the input and output terms determines
-the transparent contribution.
+If the transaction has no transparent bundle, $T$, $P$, and
+$\mathit{tx\_out\_total\_size}$ are zero. The larger of the input and
+output terms determines the transparent contribution.
+
+Combine all inputs before rounding to whole actions. For example, 179
+legacy input bytes and 1,505 PQ input bytes together count as three input
+actions. One additional PQ byte raises the count to four.
 
 As of `Revision 1`_, the $\mathit{logical\_actions}$ sum additionally includes
 a contribution for Ironwood-pool [#zip-0229]_ Actions, which use the same
