@@ -1157,6 +1157,10 @@ activation.
   learn what ([Light clients]).
 * Recovery from seed and handling of missed payments, which wallet standards
   need to address and this field does not.
+* Viewing-key delegation for schemes that add a secret: a KEM decapsulation key
+  is not derivable from an existing incoming viewing key, so a holder of only
+  that viewing key cannot find notes sent under a hybrid scheme. Wallet
+  standards need to define what a viewing key carries.
 
 # References
 
