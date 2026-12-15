@@ -902,8 +902,7 @@ by Revision 2 of ZIP 317 (proposed in ZIP 2009 [^zip-2009]):
 
 The options are to leave the fee unchanged, to add a per-byte term, or to count
 delivery bytes as additional logical actions in chunks. This ZIP leaves fees
-unchanged pending measurement. The reference implementation will report measured
-worst-case sizes and validation costs.
+unchanged pending measurement.
 
 ## Relationship to other proposals
 
