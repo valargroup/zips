@@ -206,8 +206,12 @@ A wallet standard can reduce these signals at a cost in bandwidth and storage:
   non-payment and legacy-recipient actions. Every action then pays for the
   largest payload the standard supports, for example 1,123 or 1,603 encoded
   bytes.
-* Carry no public type code. Scheme identifiers or versions, if needed, go inside
-  encrypted data.
+* Carry no public type code. The recipient's address identifies the scheme: the
+  sender learns it from the address, which is shared off chain, and the
+  recipient knows which schemes its own keys accept and attempts those on each
+  entry. No identifier needs to appear in the transaction. The cost is one
+  trial per action for each scheme a recipient accepts. Anything that varies per
+  payment, such as a version, goes inside encrypted data.
 * For legacy recipients and non-payment actions, place a genuine KEM ciphertext
   encapsulated to a freshly generated throwaway key, with any tag fields filled
   as the standard specifies. Payments to legacy recipients remain ECDH-only; the
@@ -548,7 +552,11 @@ affect consensus.
   including entries for non-payment and legacy-recipient actions, as that
   standard specifies, so that entries do not distinguish actions.
 * A wallet standard SHOULD NOT place a public type code or other cleartext
-  identifier of the scheme in delivery bytes.
+  identifier of the scheme in delivery bytes. The scheme SHOULD instead be
+  identified by the recipient's address, and an identifier of the scheme SHOULD
+  be an input to the derivation of the note encryption key, so that a sender and
+  recipient that assume different schemes fail to decrypt rather than
+  misinterpret an entry.
 * A wallet standard SHOULD NOT place information meant to be confidential in
   delivery bytes unless it is encrypted, because delivery bytes are public.
 * A sender that supports a hybrid scheme SHOULD NOT send an ECDH-only payment to
