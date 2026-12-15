@@ -244,10 +244,12 @@ indistinguishable from uniform bytes is not established here.
 
 ## Silent fallback and legacy exposure
 
-A sender that supports a hybrid scheme but quietly uses ECDH-only encryption for
-a recipient address that advertises hybrid support, as defined by the wallet
-standard, removes the protection the recipient asked for, and the recipient
-cannot tell from the note alone. Payments to legacy recipients, and all Ironwood
+A sender that uses ECDH-only encryption for a recipient whose address identifies
+a hybrid scheme removes the protection the recipient asked for. [Wallet guidance]
+forbids this. Consensus cannot enforce the prohibition, because it interprets
+neither delivery bytes nor note encryption, so enforcement falls to recipients: a
+wallet standard needs to let a recipient detect or refuse such a payment. How it
+does so is listed in [Open Issues]. Payments to legacy recipients, and all Ironwood
 notes created before a wallet adopts a hybrid scheme, remain exposed to
 harvest-now-decrypt-later attacks. Tags derived from a recipient's public key let
 anyone who knows that key recognize the first payment to it, which defeats the
@@ -554,9 +556,10 @@ affect consensus.
   identified by the recipient's address.
 * A wallet standard SHOULD NOT place information meant to be confidential in
   delivery bytes unless it is encrypted, because delivery bytes are public.
-* A sender that supports a hybrid scheme SHOULD NOT send an ECDH-only payment to
-  a recipient address that advertises hybrid support, as defined by the wallet
-  standard, without informing the user.
+* A sender MUST NOT send an ECDH-only payment to a recipient address that
+  identifies a hybrid scheme, as defined by the wallet standard. Consensus does
+  not enforce this rule. A wallet standard that defines a hybrid scheme SHOULD
+  specify how a recipient detects or refuses such a payment.
 * A wallet standard SHOULD bind the full bytes of the delivery entry, or their
   hash, together with the action's `ephemeralKey` and `cmx`, into the
   derivation of the note encryption key, so that a copied or misdelivered entry
@@ -1085,6 +1088,12 @@ in a coinbase transaction, and use before activation.
   determines which one an entry uses: one trial per accepted scheme for each
   action, an identifier inside encrypted data, or another method
   ([Wallet-level mitigations and their costs]).
+* How a recipient enforces the prohibition on ECDH-only payments to addresses
+  that identify a hybrid scheme, which consensus cannot enforce: for example by
+  refusing ECDH-only notes received at addresses it issued as hybrid, or by
+  deriving hybrid addresses from keys that ECDH-only decryption does not use,
+  and what happens to funds sent in violation
+  ([Silent fallback and legacy exposure]).
 * Whether an identifier of the scheme should be an input to the derivation of
   the note encryption key, so that a sender and recipient that assume different
   schemes fail to decrypt rather than misinterpret an entry.
