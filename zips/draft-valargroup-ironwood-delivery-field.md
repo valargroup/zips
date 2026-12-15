@@ -207,11 +207,9 @@ A wallet standard can reduce these signals at a cost in bandwidth and storage:
   largest payload the standard supports, for example 1,123 or 1,603 encoded
   bytes.
 * Carry no public type code. The recipient's address identifies the scheme: the
-  sender learns it from the address, which is shared off chain, and the
-  recipient knows which schemes its own keys accept and attempts those on each
-  entry. No identifier needs to appear in the transaction. The cost is one
-  trial per action for each scheme a recipient accepts. Anything that varies per
-  payment, such as a version, goes inside encrypted data.
+  sender learns it from the address, which is shared off chain, so no identifier
+  needs to appear in the transaction. How a recipient that accepts several
+  schemes tells them apart is listed in [Open Issues].
 * For legacy recipients and non-payment actions, place a genuine KEM ciphertext
   encapsulated to a freshly generated throwaway key, with any tag fields filled
   as the standard specifies. Payments to legacy recipients remain ECDH-only; the
@@ -553,10 +551,7 @@ affect consensus.
   standard specifies, so that entries do not distinguish actions.
 * A wallet standard SHOULD NOT place a public type code or other cleartext
   identifier of the scheme in delivery bytes. The scheme SHOULD instead be
-  identified by the recipient's address, and an identifier of the scheme SHOULD
-  be an input to the derivation of the note encryption key, so that a sender and
-  recipient that assume different schemes fail to decrypt rather than
-  misinterpret an entry.
+  identified by the recipient's address.
 * A wallet standard SHOULD NOT place information meant to be confidential in
   delivery bytes unless it is encrypted, because delivery bytes are public.
 * A sender that supports a hybrid scheme SHOULD NOT send an ECDH-only payment to
@@ -1086,6 +1081,17 @@ in a coinbase transaction, and use before activation.
   ciphertexts, including whether Kopis uses power-of-two moduli as inferred
   here, and whether wallet standards need an encoding to uniform strings
   ([Wallet-level mitigations and their costs]).
+* Without a public type code, how a recipient that accepts several schemes
+  determines which one an entry uses: one trial per accepted scheme for each
+  action, an identifier inside encrypted data, or another method
+  ([Wallet-level mitigations and their costs]).
+* Whether an identifier of the scheme should be an input to the derivation of
+  the note encryption key, so that a sender and recipient that assume different
+  schemes fail to decrypt rather than misinterpret an entry.
+* Whether entries should be masked under a key that the recipient can derive
+  before interpreting them, for example from the ECDH shared secret, so that
+  entries of every scheme and filler look alike, and what such masking reveals
+  to an adversary who later breaks ECDH.
 * Digest placement and shape: a separate flat leaf, a hash of per-action hashes,
   or inclusion in the compact digest, and the effect on compact blocks
   ([Rationale for the digest shape]).
