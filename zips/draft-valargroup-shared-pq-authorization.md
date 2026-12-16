@@ -154,8 +154,7 @@ itself. The group for $f$ consists of **all** records selecting variant 1 and
 encoding $f$, in increasing position order, including the record at $f$. A
 group MUST have at least two members. Forward, out-of-range, chained and
 individual references are invalid. No separate list of members appears on the
-wire. As in ZIP 248, the 40 bytes of effects per input and the block size limit
-ensure that every position fits in two bytes.
+wire.
 
 Groups may interleave. Distinct groups may use the same commitment. Neither
 matching commitments nor adjacency adds an input to a group. A validator MUST
@@ -335,10 +334,20 @@ network upgrade can extend the eligible set.
 
 An explicit reference lets signers choose a subset of matching coins, keep
 separate groups or use independent signing devices. Inferring groups from
-commitments would couple these choices. A direct reference costs two bytes
-per grouped input and requires no new bundle, effects field or output type.
-Sharing across distinct commitments would require authenticating different
-spending conditions and could link otherwise separate addresses.
+commitments would couple these choices, and requiring contiguous groups would
+prevent input shuffling. Sharing across distinct commitments would require
+authenticating different spending conditions and could link otherwise separate
+addresses.
+
+A direct reference costs two bytes per grouped input and requires no new
+bundle, effects field or output type. One byte would cap anchor positions at
+255, whereas a transaction can contain thousands of grouped inputs. As in
+ZIP 248's `pq_input_index`, 40 bytes of effecting data per input and the
+2,000,000-byte block size limit bound every position below $2^{16}$, and a
+fixed width avoids variable-length parsing in `TransparentSighashInfo`.
+Encoding $f$ on the first member as well gives variant 1 a single
+`associatedData` format across all members, identifies the anchor by $i = f$,
+and rejects chained or displaced anchors before script evaluation.
 
 A fee discount alone leaves signatures in the block and repeats work for
 signers and validators. Requiring grouping would prevent incremental adoption.
