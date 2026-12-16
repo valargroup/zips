@@ -16,36 +16,30 @@ This ZIP uses the terminology of the Zcash Protocol Specification [^protocol],
 the transaction format of ZIP 248 [^zip-0248] and the post-quantum (PQ)
 transparent protocol of ZIP 273 [^zip-0273].
 
-* A **position** is a zero-based index in `pq_in_effecting`. It also indexes
-  `pq_in_auth`. Legacy inputs do not affect these indices.
-* An **individual authorization** is the existing variant 0 authorization of one
-  PQ input.
-* An **authorization group** is the set of PQ inputs in one transaction that
-  explicitly reference the same position under the grouped signing variant.
-* The **first member** has the lowest position in its group and carries its
-  complete unlocking script (`scriptSig`). A **subsequent member** is any other
-  member of that group.
-* `LE16(i)` encodes an unsigned integer in two bytes, least significant byte
-  first. `CompactSize` denotes the canonical variable-length integer encoding
-  used by ZIP 248. `||` denotes byte concatenation. Byte literals are hexadecimal.
+* **Individual authorization** uses signing variant 0 for each PQ input.
+* **Shared authorization** uses signing variant 1 for all transparent inputs
+  of one transaction. The **first input** is the first entry in
+  `pq_in_effecting`, with its authorization in the first entry of `pq_in_auth`.
+* Byte literals are hexadecimal. `CompactSize` denotes the canonical
+  variable-length integer encoding used by ZIP 248.
 
 # Abstract
 
-This ZIP introduces an optional and backwards-compatible signature digest
-variant for PQ transparent inputs in version 7 transactions. Inputs with
-identical spending commitments and sequence numbers can share one
-authorization when evaluation verifies at least one signature. A single-key
-group requires one signature. A $k$-of-$n$ multisignature group requires $k$
-signatures in total, regardless of how many coins the group spends.
+This ZIP lets a version 7 transaction spend multiple PQ transparent coins
+with one authorization. Every transparent input must spend a PQ coin with
+the same script commitment, and all inputs must have the same sequence
+number. The coins may have different values. The transaction may include
+shielded bundles and pay any permitted recipients.
 
-The first member carries the script and signatures. Each other member points
-to it using the existing signing information field. Each signature commits to
-the transaction effects, all spent transparent coins and the exact positions
-in its group. A validator checks every coin and evaluates the shared script once.
+The first input carries the unlocking script and signatures. The remaining
+inputs carry empty scripts. Each signature covers the full transaction
+effects and all spent transparent coins. A validator checks every coin and
+evaluates the script once. A single-key spend needs one signature, and a
+$k$-of-$n$ spend needs $k$ signatures, regardless of the number of coins.
 
-Existing outputs, addresses, keys and individual authorizations remain usable.
-Sharing reduces transaction size, signing work and verification work for repeated
-payments to one address. It also makes address reuse less costly.
+Sharing is optional. Existing addresses, keys, outputs and individual
+authorizations remain usable. Sharing reduces the cost of spending repeated
+payments to one address, which can encourage address reuse.
 
 # Motivation
 
@@ -60,122 +54,79 @@ took 85.27 seconds in total, including USB transfer, in an earlier Bonsai build
 [^ledger]. A separate single-threaded benchmark on an Apple M4 Max measured
 a median of 61.3 microseconds per Bonsai verification [^verification].
 These measurements isolate signing or verification. Neither measures a
-complete grouped transaction.
-
-A Mainnet sample from heights 3,195,288 through 3,615,768 contained 4,781,238
-transparent signatures in 1,358,819 transactions with transparent spends.
-Grouping inputs by transaction and spending address, using the funding script
-address for script-hash spends, gives an estimated reduction of 37.8% of all
-signatures for single-key spends alone or 55.2% including multisig. For each
-set of $m$ inputs with $s$ signatures, the estimate retains $\lfloor s/m \rfloor$
-signatures. These historical ECDSA data measure address reuse. The estimate
-does not check sequences or whether inputs used the same spending path.
-It cannot predict the savings for PQ transparent users.
+complete transaction with shared authorization.
 
 # Privacy Implications
 
-The spent coins already expose their script commitments and amounts. An
-explicit group also identifies which inputs the signers chose to authorize
-together. A partition of coins with identical commitments can reveal wallet
-policy or coordination between signers. A shared multisig script does not
-establish that one person owns all the coins.
+Spending several coins together already reveals their script commitments.
+Shared authorization reveals that the signers chose one spending path for
+all of them. A shared multisig script does not establish common ownership.
 
-Lower consolidation costs give recipients an incentive to reuse addresses.
-Wallets can continue to issue fresh addresses and group coins only when the
-user has already received several payments at one address. The saving does
-not require public key reuse across different addresses.
+Lower consolidation costs can encourage address reuse. Wallets can continue
+to issue fresh addresses and share authorization only for coins already
+received at the same address.
 
 # Requirements
 
-* Let a signer or set of signers authorize a specified set of inputs with
-  identical spending commitments and sequence numbers once, including inputs
-  with different values.
-* Bind every signature to the full payment, all spent transparent coins and
-  the exact group of inputs whose spending conditions it satisfies.
-* Preserve existing output commitments, individual spending paths and
-  independent authorization of other inputs in the same transaction.
+* Allow one authorization for all transparent inputs when they spend PQ
+  coins with identical commitments and sequences, even if their values differ.
+* Bind each signature to the full payment and every spent transparent coin.
+* Preserve individual authorization for all existing spending paths.
 * Bound signature verification work and account for every byte and coin.
 
 # Non-requirements
 
-This proposal does not aggregate signatures from distinct keys, share an
-authorization across transactions or different commitments, or group spends
-that verify no signature. It does not change Bonsai, the transaction format
-version, fee weights, expiry rules or consensus branch binding.
+This proposal does not aggregate signatures from distinct keys, authorize
+a subset of the transparent inputs, share an authorization across transactions
+or cover spending paths that verify no signature. It does not change Bonsai,
+the transaction format version, fee weights, expiry rules or consensus branch
+binding.
 
 # Specification
 
 ## Applicability
 
-This ZIP takes effect at the activation of the network upgrade that adopts it.
-Before activation, the existing rules apply unchanged and the grouped variant
-MUST be rejected. From the activation height, the following amendments apply only to
-PQ inputs of the v7 transparent bundle with `bundleType = 0` and
-`bundleVariant = 0`. The grouped variant MUST NOT be used for other inputs,
-signatures or bundles. All rules of ZIPs 248 and 273 continue to apply except
-where explicitly amended below.
-
-The creation height of a spent coin is immaterial to grouping. Grouping is
-optional. An input may use individual authorization even when another input in
-the transaction spends a coin with the same commitment.
+This ZIP takes effect at the activation of the network upgrade that adopts
+it. Before activation, validators MUST reject the shared variant. From
+activation, it is available only for PQ inputs of the v7 transparent bundle
+with `bundleType = 0` and `bundleVariant = 0`, regardless of when the coins
+were created. All other rules of ZIPs 248 and 273 continue to apply.
 
 ## Changes to ZIP 248
 
 ### Variant selection and encoding
 
-In “Bundle-local rules” and “Transparent Sighash Algorithms”, replace the
-restriction to variant 0 for PQ inputs with the choice of variant 0 or the
-grouped variant 1 (`01`). In “Variant 0 Signature Digest”, the description of
-variant 0 as the only v7 variant no longer applies. Its algorithm is unchanged.
+Amend “Bundle-local rules” and “Transparent Sighash Algorithms” to allow
+signing variant 1 (`01`) for PQ inputs. The number is provisional pending
+assignment by the ZIP Editors. Variant 0 and its digest algorithm are
+unchanged.
 
-The variant number 1 (`01`) is provisional pending assignment by the ZIP
-Editors.
+If any PQ input selects variant 1, the transaction MUST contain at least
+two PQ inputs and no legacy transparent inputs. In that case every PQ input
+MUST select variant 1 and satisfy [Shared spending rules]. The shared variant
+MUST NOT be used for other inputs or bundles. Shielded bundles and outputs
+are unaffected.
 
-Each PQ input retains one `TransparentInputAuth` record in positional order.
-The `associatedData` of variant 0 remains empty. For variant 1 it MUST consist
-of exactly `LE16(f)`, where $f$ is the first member's position. The complete
-`TransparentSighashInfo` encodings, including `sizeSighashInfo`, are as follows.
+Each PQ input retains one `TransparentInputAuth` record in input order.
+For both variants `associatedData` MUST be empty. The following encodings
+include `sizeSighashInfo` and the `scriptSig` length prefix.
 
-| Input | Encoded signing information | Length-prefixed `scriptSig` |
-|-------|----------------------------|-----------------------------|
-| Individual | `01 00` | Existing ZIP 273 encoding |
-| First member at position $f$ | `03 01` followed by `LE16(f)` | Complete ZIP 273 encoding |
-| Subsequent member | `03 01` followed by `LE16(f)` | `00` |
+| Input | `TransparentSighashInfo` | Length-prefixed `scriptSig` |
+|-------|--------------------------|-----------------------------|
+| Individual | `01 00` | Complete ZIP 273 encoding |
+| First shared input | `01 01` | Complete ZIP 273 encoding |
+| Each later shared input | `01 01` | `00` |
 
-The length byte `03` counts the variant and the two reference bytes. The
-empty script is a zero byte length followed by no script bytes. A one-byte
-script containing `OP_0` is a different encoding.
+The first `01` encodes the length of the variant byte alone. The empty
+script is a zero length followed by no bytes. A script containing `OP_0`
+has length one and is invalid on a later shared input.
 
-### Deriving the groups
+### Shared signature digest
 
-For each record at position $i$ selecting variant 1, decode $f$ and require
-$0 \leq f \leq i$. The record at $f$ MUST select variant 1 and encode $f$
-itself. The group for $f$ consists of **all** records selecting variant 1 and
-encoding $f$, in increasing position order, including the record at $f$. A
-group MUST have at least two members. Forward, out-of-range, chained and
-individual references are invalid. No separate list of members appears on the
-wire.
-
-Groups may interleave. Distinct groups may use the same commitment. Neither
-matching commitments nor adjacency adds an input to a group. A validator MUST
-derive the entire membership before checking a group signature.
-
-### Group signature digest
-
-Add the following digest algorithm for variant 1. For a group with positions
-$i_0 = f < i_1 < \ldots < i_{N-1}$, define the group context by concatenation.
-
-```
-ASCII("ZTxPqGroupContext") || CompactSize(N) ||
-LE16(i_0) || LE16(i_1) || ... || LE16(i_(N-1))
-```
-
-The first term is exactly 17 ASCII bytes, without a terminator or length
-prefix. The count is the number of positions, including the first. Each
-position appears once. No outer length prefix precedes this context.
-
-Compute the 32-byte BLAKE2b-256 hash of the following concatenated fields
-with the same 16-byte personalization `ZcashSigHash_v7_` as variant 0.
+For variant 1, use the “Variant 0 Signature Digest” construction of ZIP 248
+with S.1 set to `01` and S.7 set to the empty byte string. S.7 contributes
+no bytes, including no length prefix. The complete 131-byte preimage of
+BLAKE2b-256 with personalization `ZcashSigHash_v7_` is
 
 ```
 S.1    01                         1 byte, sighashVariant
@@ -183,95 +134,56 @@ S.2    txid_digest               32 bytes
 S.3    amounts_sig_digest        32 bytes
 S.4    scriptpubkeys_sig_digest  32 bytes
 S.4b   pq_spent_outputs_digest   32 bytes
-S.5    CompactSize(0)             1 byte, bundleType
-S.6    CompactSize(0)             1 byte, bundleVariant
-S.7    group context              as defined above
+S.5    00                         1 byte, CompactSize(bundleType)
+S.6    00                         1 byte, CompactSize(bundleVariant)
 ```
 
-Fields S.2 through S.6 are identical to those of variant 0 for this bundle.
-S.2 retains the consensus branch ID, expiry height and transaction effects,
-including outpoints, sequences and outputs. S.3 and S.4 cover all spent legacy
-coins as specified in ZIP 248, including the empty-list cases. S.4b occurs
-once and covers **all** spent PQ coins in input order, including other groups
-and individual inputs. S.7 replaces the entire individual transparent
-signature context. It is the same for every signature in this group.
+S.2 commits to the consensus branch ID, expiry height and transaction
+effects, including the ordered outpoints, sequences and outputs. S.3 and
+S.4 are the ZIP 248 hashes of the empty legacy lists. S.4b covers the value,
+format, scheme and commitment of every spent PQ coin in input order.
+All signatures in the shared script use the same digest.
 
 The transaction identifier and authorizing digest algorithms are unchanged.
-In particular, A.1.0c includes every record's exact `TransparentSighashInfo`
-and length-prefixed `scriptSig`, including each `00` empty script. Changing
-only the grouping preserves the transaction identifier and changes the
-authorizing digest.
+A.1.0c includes every input's exact `TransparentSighashInfo` and
+length-prefixed `scriptSig`, including each `00` empty script.
 
 ## Changes to ZIP 273
 
-### Group compatibility
-
-Apply the following restrictions only when spending with variant 1. Output
-creation is unchanged. Each group MUST spend distinct outpoints of format 0,
-scheme 1 (Bonsai) with identical 32-byte commitments and identical input
-`nSequence` values. The spent amounts may differ. Consensus imposes no
-additional template or key-ordering restriction on the revealed body beyond
-the rules of ZIP 273 and the signature-check requirement below.
-
-### Spending and validation
+### Shared spending rules
 
 Amend “Input script”, “Digests”, “Signed message”, “Spending a PQ output”
-and rule 3 of “Consensus rules” as follows. An individual input satisfies
-those sections without modification. A grouped input satisfies the spending
-requirement exactly when its entire group passes the following procedure.
+and rule 3 of “Consensus rules” for variant 1 only. A validator MUST reject
+the transaction if any of the following checks fails. It MUST NOT retry a
+failed shared authorization as individual authorizations.
 
-1. Resolve every spent coin and enforce all transaction and per-coin rules
-   independently of grouping. This includes coin kinds, duplicate outpoints
-   across both input lists, maturity, finality, lock time, value limits and
-   the combined transparent value pool delta. Count each amount separately.
-2. Check the variants and their encodings and derive the groups as specified
-   in [Deriving the groups]. Require the common format, scheme, commitment
-   and sequence specified in [Group compatibility].
-3. Require a valid ZIP 273 input script on the first member. Each subsequent
-   member MUST have a zero-length input script. This is the only exception
-   to the minimum push count in “Input script”. Do not evaluate an empty
-   script or substitute a script into the transaction serialization.
-4. Parse the first member's arguments and body under “Input script” of
-   ZIP 273. Hash the body using BLAKE2b-256 with personalization
-   `ZcashIP273Script` and require equality with every member's commitment.
-5. Compute the [Group signature digest]. Use it as the message $M$ for all
-   checks in the group. Pass the unchanged six-byte ASCII context `ZcashT`
-   to Bonsai as in ZIP 273. Apply ZIP 273 evaluation to the first member's
-   script once, with the transaction's `lock_time`, the group's common
-   `nSequence` and the limits below. Evaluation MUST execute at least one
-   check with a nonempty signature, and every executed check with a nonempty
-   signature and the final script evaluation MUST succeed.
-6. Apply that result to all members. Reject the transaction if any check
-   fails. A validator MUST NOT retry a failed group as individual inputs.
-
-These steps describe the required result. Independent groups and individual
-inputs may be verified in any order.
+1. Resolve every spent coin and enforce the transaction and per-coin rules,
+   including coin kinds, distinct unspent outpoints, maturity, finality,
+   lock time and value limits. Count each amount separately in the
+   transparent value pool delta.
+2. Check [Variant selection and encoding]. Every spent transparent coin MUST
+   have format 0, scheme 1 (Bonsai) and the same 32-byte commitment.
+   All PQ inputs MUST have the same `nSequence`. Amounts may differ.
+3. Parse the first input's arguments and body under ZIP 273. Hash the body
+   with BLAKE2b-256 personalized by `ZcashIP273Script` and check it against
+   every spent coin's commitment. Every later input MUST have a zero-length
+   script. This is the only exception to the minimum push count. Do not
+   evaluate the empty scripts or replace them during serialization.
+4. Evaluate the first script once under ZIP 273 with the transaction's
+   `lock_time`, the common `nSequence` and the [Shared signature digest] as
+   the message $M$. Retain the six-byte ASCII context `ZcashT` for Bonsai.
+   Evaluation MUST execute at least one check with a nonempty signature.
+   Every executed check with a nonempty signature and the final script
+   evaluation MUST succeed. The result applies to all transparent inputs.
 
 ### Verification and signature operation accounting
 
-In “Check budget” and “Signature operation count”, treat the first member
-as a single PQ input. Let $L$ be the length of its input script in bytes,
-excluding the length prefix. Its check budget is
-$\min(\lfloor L / 7812 \rfloor, 20)$. Apply the limit to the whole group.
-Count the smaller of this budget and the number of PQ checking opcodes in
-the body once toward the block signature operation limit, using the ZIP 273
-counting rules. Each subsequent member contributes zero budget and zero
-signature operations. No member can borrow a budget from another group.
-
-### Fee calculation
-
-This subsection concerns conventional fee policy only. In “Fees”, replace
-the constant two-byte contribution of `TransparentSighashInfo` with its actual
-encoded length $H$, including `sizeSighashInfo`. Each PQ input contributes
-$36 + 4 + H + \mathsf{CompactSizeLen}(L) + L$ bytes to $P$, where $L$ is
-that input's own script length. For individual inputs $H=2$. For both kinds
-of group member $H=4$. For subsequent members $L=0$.
-
-Revision 3 of ZIP 317 [^zip-0317] still uses $\lceil(5T+P)/800\rceil$ for
-the v7 transparent input term, where $T$ is the total legacy input size and
-$P$ is the total PQ input size. Round once after summing. The output term,
-other bundles, minimum fee and all transaction and block size limits are
-unchanged.
+Apply “Check budget” and “Signature operation count” once to the first
+input. For a script of $L$ bytes excluding its length prefix, the budget
+is $\min(\lfloor L / 7812 \rfloor, 20)$. Count the smaller of this budget
+and the number of PQ checking opcodes in the body once toward the block
+signature operation limit. Each later input contributes zero budget and
+zero signature operations.
 
 # Rationale
 
@@ -281,162 +193,164 @@ Under ZIP 273, a format 0 script cannot inspect the spent outpoint, coin
 amount, input position or transaction outputs. Aside from the arguments pushed
 by `scriptSig`, active opcodes read only the transaction's `lock_time` and the
 input's `nSequence` (through `OP_CHECKLOCKTIMEVERIFY`) and the signature
-digest $M$ (through the PQ checking opcodes). When all members share one
-commitment, one `scriptSig`, one `nSequence` and one group digest $M$,
-evaluating the script for each member would execute the exact same operations
-and checks. The ordinary transaction lock-time and per-input rules still apply
-to every input.
+digest $M$ (through the PQ checking opcodes). With a common commitment,
+unlocking script, sequence and digest, evaluating the script for each input
+would repeat exactly the same operations. The ordinary transaction lock-time
+and per-input rules still apply to every coin.
 
-ZIP 273 consensus recognizes no script templates today; single-key and
-threshold forms are wallet conventions. Restricting variant 1 to fixed script
-templates would add template-parsing and key-ordering rules to consensus while
-excluding timelocks, recovery branches and threshold scripts that choose a
-different key order. Wallets and hardware signers can still restrict which
+Single-key and threshold forms are wallet conventions under ZIP 273.
+Restricting variant 1 to fixed script templates would add template-parsing
+and key-ordering rules to consensus while excluding timelocks, recovery
+branches and threshold scripts that choose a different key order.
+Wallets and hardware signers can still restrict which
 policies they construct or sign (for example, supporting single-key policies
 first) without consensus enforcing a template list.
 
 Requiring at least one executed check with a nonempty signature prevents
 signature-free scripts (such as `OP_TRUE`, pure hashlocks, or an
 unauthenticated branch of a conditional script) from using variant 1 without
-binding the group to $M$. Checking that count reuses the counter already
-maintained for the ZIP 273 check budget. Any future network upgrade that adds
-an opcode or output format able to inspect per-coin state (such as a relative
-lock-time check over confirmation height or coin introspection) will need to
-define whether and how grouped inputs apply.
+binding the transaction to $M$. The ZIP 273 check budget already tracks
+these checks. Any future upgrade that lets a script inspect per-coin state
+would need to revisit whether a single execution suffices.
 
-## Explicit and optional groups
+## Whole-transaction authorization
 
-An explicit reference lets signers choose a subset of matching coins, keep
-separate groups or use independent signing devices. Inferring groups from
-commitments would couple these choices, and requiring contiguous groups would
-prevent input shuffling. Sharing across distinct commitments would require
-authenticating different spending conditions and could link otherwise separate
-addresses.
+Independent groups could share signatures within each address even when a
+transaction spends coins from several addresses. They would require rules
+for identifying group members, validating references and binding signatures
+to each group. Using the entire transparent input list makes membership
+implicit.
 
-A direct reference costs two bytes per grouped input and requires no new
-bundle, effects field or output type. One byte would cap anchor positions at
-255, whereas a transaction can contain thousands of grouped inputs. As in
-ZIP 248's `pq_input_index`, 40 bytes of effecting data per input and the
-2,000,000-byte block size limit bound every position below $2^{16}$, and a
-fixed width avoids variable-length parsing in `TransparentSighashInfo`.
-Encoding $f$ on the first member as well gives variant 1 a single
-`associatedData` format across all members, identifies the anchor by $i = f$,
-and rejects chained or displaced anchors before script evaluation.
+In a Mainnet sample from heights 3,195,288 through 3,615,768, excluding
+sweeps of the former Zcash Community Grants (ZCG) funding address,
+whole-transaction sharing would have saved an estimated 36.3% of transparent
+signatures. Independent groups would have saved 46.9%. The simpler rule
+therefore retains about 77% of the estimated savings [^sample].
 
-A fee discount alone leaves signatures in the block and repeats work for
-signers and validators. Requiring grouping would prevent incremental adoption.
+ZIP 2008 [^zip-2008] changed the ZCG funding address. ZIP 1018 [^zip-1018]
+ends that funding stream at NU8. The exclusion reflects the end of those
+recurring payments. These historical ECDSA spends measure address reuse
+and cannot predict future PQ transparent spending patterns.
+
+## Exchange consolidation
+
+Independent groups help exchanges that sweep deposits from several
+addresses into one hot wallet.
+With whole-transaction sharing, an exchange can sweep each address holding
+multiple coins separately and batch the remaining single coins using
+individual signatures. If the sweeps pay the same hot-wallet script, the
+wallet can share authorization when it later spends those coins together.
+
+Across 4,829 historical exchange-linked sweeps, both strategies would have
+saved an estimated 63,255 signatures. Splitting the sweeps would have added
+about 0.053 ZEC (0.5%) in conventional fees under ZIP 317 Revision 3
+[^zip-0317]. At an illustrative USD 643 per ZEC, the difference is
+about USD 34 across the entire sample [^sweeps].
+
+The trade-off was 5.3 times as many sweep transactions. The model excludes
+operational costs and the cost of spending the resulting coins. Exchanges
+can reduce transaction count by reserving separate sweeps for addresses with
+more coins. This ZIP leaves that choice to wallets.
 
 ## Size and fee effects
 
-A single-key script is 7,858 bytes and its length takes three bytes. A
-first member therefore occupies 7,905 bytes. Each additional member adds
-45 bytes. For ten single-key inputs at one address with no legacy inputs, this
-saves 70,720 bytes, or 89.5% of the encoded inputs.
+The ZIP 273 fee formula applies unchanged. Both signing variants use two
+bytes for `TransparentSighashInfo`. A single-key input with a 7,858-byte
+script and three-byte length prefix occupies 7,903 bytes. Each later shared
+input occupies 43 bytes, including one byte for the empty script's length.
 
-| Quantity | Individual | Grouped |
-|----------|-----------:|--------:|
+For ten single-key inputs at one address, sharing saves 70,740 bytes,
+or 89.5% of the encoded inputs.
+
+| Quantity | Individual | Shared |
+|----------|-----------:|-------:|
 | Signatures | 10 | 1 |
 | Bonsai verifications | 10 | 1 |
-| Encoded input bytes | 79,030 | 8,310 |
+| Encoded input bytes | 79,030 | 8,290 |
 | Input actions under ZIP 317 Revision 3 | 99 | 11 |
 
-For comparison, the earlier estimate using 160 bytes per action for all
-transparent inputs gives 494 and 52 input actions respectively. Revision 3
-uses that weight for legacy inputs only. Neither comparison gives the total
-transaction fee. Savings depend on the output term and other bundles.
-Wallets receiving a single coin per address see no benefit.
+The input term rounds up once per transaction at 800 bytes per PQ input
+action. The output term and other bundles also affect the total fee.
 
 # Security Considerations
 
 ## Authorization boundaries
 
-A transaction coordinator can propose any ordering or partition of inputs.
-The signer needs authenticated spent coins, the complete payment and the
-positions it intends to authorize. Given binding script and transaction
-commitments and unforgeable signatures, changing the outpoints, sequences,
-amounts, recipients, expiry height or consensus branch invalidates the
-existing group signatures. S.1 separates this digest from individual signing.
-The tag, count and fixed-width positions make S.7 unambiguous.
+A coordinator can propose any input list. Signers need authenticated spent
+coins for every input and the complete transaction effects. They must check
+that every input satisfies the shared policy before signing.
 
-Adding or removing a member changes the digest for that group even when
-the transaction effects stay fixed. Repartitioning unrelated groups alone
-does not invalidate this group's signatures. No signature promises a
-particular partition of other inputs. The authorizing digest covers the
-actual partition included in the transaction.
+S.1 separates shared and individual signing. Under the binding and signature
+security assumptions of ZIPs 248 and 273, changing an outpoint, input order,
+sequence, spent amount, commitment, recipient, fee, expiry height or consensus
+branch invalidates the shared signatures. S.2 binds the entire ordered input
+list and S.4b binds the corresponding coins. Since variant 1 always covers
+the entire list, there is no subset to identify in S.7.
+
+Switching between valid shared and individual authorizations for the same
+effects preserves the transaction identifier and changes the authorizing
+digest. A validator cannot cache authorization results by transaction
+identifier alone.
 
 ## Validation cost
 
-A node can build the ordered lists in a single pass, prepare the shared
-digest fields once and verify each group once. Repeatedly scanning all inputs
-for each reference would waste work. Cache a result only for the checked
-transaction, its authorization data, resolved coins and applicable rules.
-The transaction identifier alone cannot identify a valid authorization.
-
+Validators can check eligibility in one pass and evaluate the script once.
 Smaller records allow more inputs per block. UTXO lookups, duplicate checks
 and state updates still scale with input count. Before deployment, measure
-time and memory near transaction and block limits for one large group and
-for many small groups, including invalid transactions.
+time and memory near transaction and block limits, including transactions
+whose last input fails an eligibility check.
 
 # Deployment
 
 NU9 is the proposed activation point. The activation height and branch ID
 belong to the deployment specification. The variant number 1 (`01`) is
-provisional pending assignment by the ZIP Editors, and the proposed context
-bytes above remain subject to review before vectors are frozen.
+provisional pending assignment by the ZIP Editors.
 
 An NU8 validator rejects the new variant. Nodes need consistent activation
 checks in block validation, mempool admission and mining, including
-revalidation after a reorganization across activation. A transaction reader
-that only accepts variant 0 can miss incoming payments. Indexers can resolve
-a subsequent member through its first member while retaining one spent
-outpoint and amount per input.
+revalidation after a reorganization across activation. Readers that accept
+only variant 0 can miss incoming payments. Indexers can associate the first
+script with each input while retaining its own spent outpoint and amount.
 
 Wallets can keep their keys, addresses, derivation paths and recovery
-procedures, and may initially support grouping only for single-key policies.
-A wallet checks signer support before estimating fees and
-freezes the input order and group membership before signing. In a partially
-created Zcash transaction (PCZT), signers and combiners need to verify the
-covered coins, script policy, recipients, change, fee and group assignments.
-Conflicting assignments or partial signatures on subsequent members are
-errors. If a signer lacks support, the wallet can rebuild and quote an
-individually authorized payment before collecting signatures. PCZT encoding
+procedures. Before quoting a fee, check signer support and eligibility.
+Wallets can initially support sharing only for single-key policies.
+If sharing is unavailable, construct and price an individually authorized
+transaction before collecting signatures.
+
+In a partially created Zcash transaction (PCZT), freeze the input order
+and signing variant before signing. Signers and combiners check all spent
+coins, the common script policy, recipients, change and fee. For shared
+authorization, collect signatures only on the first input and reject
+conflicting variants or signatures attached to later inputs. PCZT encoding
 and hardware signing interfaces are separate wallet specifications.
 
 # Test Vectors
 
-These are worked encoding examples and conformance cases using the provisional
-variant byte `01`. Complete signed transactions and expected digest bytes
-remain to be published after variant assignment and review of the context.
+These worked examples use the provisional variant byte `01`. Complete
+signed transactions and expected digest bytes remain to be published
+after variant assignment and review.
 
-## Two interleaved single-key groups
+## Three inputs at one single-key address
 
-Alice spends three coins from one address and Bob spends two from another.
-They use identical sequences within each group. Let `A` and `B` denote the
-respective 7,858-byte scripts including the signature and body pushes.
-The three bytes `fd b2 1e` encode the length 7,858.
+Three coins have the same commitment and their inputs have equal sequences.
+Let `A` be the complete 7,858-byte single-key script. Its length encodes
+as `fd b2 1e`.
 
-| Position | Owner | `TransparentSighashInfo` | Length-prefixed script |
-|---------:|-------|---------------------------|------------------------|
-| 0 | Alice | `03 01 00 00` | `fd b2 1e` then `A` |
-| 1 | Bob | `03 01 01 00` | `fd b2 1e` then `B` |
-| 2 | Alice | `03 01 00 00` | `00` |
-| 3 | Bob | `03 01 01 00` | `00` |
-| 4 | Alice | `03 01 00 00` | `00` |
+| Input | `TransparentSighashInfo` | Length-prefixed script |
+|------:|--------------------------|------------------------|
+| 0 | `01 01` | `fd b2 1e` then `A` |
+| 1 | `01 01` | `00` |
+| 2 | `01 01` | `00` |
 
-The complete S.7 byte strings, in Alice then Bob order, are
-
-```
-5a 54 78 50 71 47 72 6f 75 70 43 6f 6e 74 65 78 74 03 00 00 02 00 04 00
-5a 54 78 50 71 47 72 6f 75 70 43 6f 6e 74 65 78 74 02 01 00 03 00
-```
-
-There are five spent coins, two signatures and two signature operations.
-The five inputs occupy 15,945 bytes, compared with 39,515 individually.
+The three inputs occupy 7,989 bytes, compared with 23,709 individually.
+There is one signature and one signature operation.
 
 ## Five inputs with a 2-of-3 policy
 
-Let the keys be $K_1, K_2, K_3$. All five inputs reference position 0.
-Keys 1 and 3 sign the digest for positions 0 through 4.
+Let the keys be $K_1, K_2, K_3$. Keys 1 and 3 sign the shared digest for
+all five inputs. Only the first input carries the script.
+
 The 128-byte body and the complete script before its length prefix are
 
 ```
@@ -446,44 +360,41 @@ script  = 4d 84 1e <sig3> 00 4d 84 1e <sig1> 4c 80 <body>
 
 The script occupies 15,761 bytes. Its check budget is two. The three
 checking opcodes contribute two signature operations after applying this
-budget. Each subsequent member encodes `03 01 00 00 00` as its entire
-authorization record. The group needs two signatures instead of ten.
+budget. Each later input encodes `01 01 00` as its entire authorization
+record. The five inputs require two signatures instead of ten.
 
 ## Conformance cases
 
 * Accept single-key, `OP_CHECKPQSIGADD` threshold (including 1-of-2, 2-of-3,
   20-of-20 and unsorted keys), `OP_CHECKLOCKTIMEVERIFY` timelocked and
-  conditional recovery scripts when evaluation executes at least one check
-  with a nonempty signature. Cover different amounts, multiple groups with
-  the same commitment, individually authorized PQ inputs, legacy inputs and
-  shielded bundles. Verify that legacy inputs do not shift PQ positions.
-  Check the count transition at 252 and 253 members.
-* Reject malformed lengths, unknown or inactive variants, singleton groups,
-  invalid references, empty first scripts, nonempty subsequent scripts,
-  duplicate outpoints, mismatched commitments or sequences and unsupported
-  formats or schemes.
-* Reject grouped spends whose execution performs zero checks with a nonempty
-  signature, including `OP_TRUE`, pure hashlocks, 0-of-$n$ scripts and
-  conditional scripts taking a signature-free branch, and confirm that valid
-  individual spends of those bodies remain valid. Reject nonminimal pushes,
-  failed signature checks, exceeded check budgets and other ZIP 273 script
-  violations.
-* Hold signatures fixed while changing membership, order, a spent coin,
-  payment, expiry height or branch ID. Check the affected digests and
-  rejection of invalid authorizations. Compare valid individual and grouped
-  encodings of identical effects for equal transaction identifiers and
-  distinct authorizing digests.
-* Check per-group budgets and block counts, including requests to verify a
-  subsequent member first. Spend pre-activation coins on both sides of
-  activation and test reorganization across the boundary.
+  conditional recovery scripts when evaluation verifies at least one
+  nonempty signature. Cover two inputs, unequal amounts, different output
+  recipients, shielded bundles and the count transition at 252 and 253 inputs.
+* Reject variant 1 with a single input, any legacy input, mixed signing
+  variants, unequal commitments or sequences, duplicate outpoints, unsupported
+  formats or schemes, nonempty `associatedData`, malformed lengths, an empty
+  first script or a nonempty later script. Retain valid variant 0 spends
+  including mixed legacy and PQ inputs.
+* Reject shared spends that execute no check with a nonempty signature,
+  including `OP_TRUE`, pure hashlocks, 0-of-$n$ scripts and signature-free
+  conditional branches. Confirm that valid individual spends of those
+  bodies remain valid. Reject nonminimal pushes, failed signature checks,
+  exceeded budgets and other ZIP 273 script violations.
+* Hold signatures fixed while adding, removing or reordering inputs, or
+  changing a spent coin, payment, fee, expiry height or branch ID. Check
+  rejection. Compare valid individual and shared encodings of identical
+  effects for equal transaction identifiers and distinct authorizing digests.
+* Check the single budget and block count even when a validator encounters
+  a later input first. Reject unknown and inactive variants. Spend coins
+  created before activation on either side of the boundary and test a
+  reorganization across activation.
 
 # Reference Implementation
 
-A reference implementation is pending. Common would encode authorization
-records, derive groups, construct digests and verify scripts. Zakura would
-resolve the spent coins, enforce activation, schedule one check per group or
-individual input and account for the results. Wallets would construct groups
-and coordinate signing. These implementation boundaries are illustrative.
+A reference implementation is pending. Common would encode the records,
+construct the digest and verify the shared script. Zakura would resolve
+every spent coin, enforce activation and account for one script execution.
+Wallets would select the signing variant and coordinate signing.
 
 # References
 
@@ -498,6 +409,27 @@ and coordinate signing. These implementation boundaries are illustrative.
 [^zip-0274]: [ZIP 274. Bonsai, a Post-Quantum Transparent Signature Scheme.](zip-0274.md)
 
 [^zip-0317]: [ZIP 317. Proportional Transfer Fee Mechanism.](zip-0317.rst)
+
+[^zip-2008]: [ZIP 2008. Update to the ZCG funding address list.](zip-2008.md)
+
+[^zip-1018]: [ZIP 1018. Future Dev and Legal Defense Fund Lockbox.](zip-1018.md)
+
+[^sample]: Excluding the 372 transactions spending coins from
+    `t3cFfPt1Bcvgez9ZbMBFWeZsskxTkPzGCow` leaves 4,036,866 transparent
+    signatures. The two designs save 1,463,478 and 1,894,417, respectively. For each
+    funding address with $m$ inputs and $s$ signatures in a transaction, retain
+    $\lfloor s/m \rfloor$ signatures. Apply this only to single-address
+    transactions for whole-transaction sharing. Address equality is a proxy
+    for eligibility and does not establish a common sequence or spending path.
+
+[^sweeps]: The sample covers single-output, transparent-only transactions
+    from two clusters of addresses spent together that paid
+    [labelled exchange hot wallets](https://api.zecblock.com/v1/labels).
+    Attribution is inferred. Model single-key PQ inputs and one PQ output per
+    sweep, assuming each sweep can fund its fee. Independent groups add two
+    reference bytes per input. Splitting yields 25,722 transactions with
+    1,064,809 input actions versus 1,059,559 for independent groups, at
+    1,000 zatoshis per action.
 
 [^ledger]: [Bonsai. Ledger Nano S Plus signing measurements, messages 130 through 139.](https://github.com/valargroup/bonsai/blob/55798ebb147b4293c4d7708e15b458645a407941/docs/ledger-parents-blake2s-stream.csv)
 
