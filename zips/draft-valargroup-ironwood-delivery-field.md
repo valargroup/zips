@@ -145,10 +145,14 @@ network upgrade. Candidate designs differ in what they need on chain:
   tags, where later payments to the same recipient may omit the KEM ciphertext;
 * diversified ML-KEM;
 * ML-KEM with a 44-byte scanning hint, 1,132 bytes in total;
-* Xiphos-768 [^xiphos], a diversifiable KEM with a 1,088-byte ciphertext.
+* Xiphos-768 [^xiphos], a diversifiable KEM with a 1,088-byte ciphertext;
+* plain ML-KEM-768 with one encapsulation key per account and no tag or hint,
+  a 1,088-byte ciphertext per action [^hybrid-mlkem768].
 
-None of these designs has been selected or analyzed to the point where its
-encoding could be fixed in consensus.
+None of these designs has been analyzed to the point where its encoding should
+be fixed in consensus. The last is specified as a wallet standard
+[^hybrid-mlkem768], which can change without a network upgrade because of this
+field.
 
 Consensus does not need to understand note encryption to validate a transaction:
 the Ironwood circuit checks note commitments and never decrypts notes. ZIP 2004
@@ -162,10 +166,10 @@ commits to but does not interpret. Wallet standards define what goes in it.
 In the first intended use, hybrid payments [^hybrid-mlkem768], the note
 encryption key is derived from both the ECDH and an ML-KEM-768 shared secret,
 and the 1,088-byte KEM ciphertext is carried in the delivery entry. The design
-aim is that breaking ECDH alone leaves note contents private. Payments to legacy recipients remain
-ECDH-only. The length bound is sized for an ML-KEM-1024 ciphertext (1,568 bytes)
-plus tags or metadata. [Threat Model] states what such a scheme protects and what
-it leaves exposed.
+aim is that breaking ECDH alone leaves note contents private. Payments to
+legacy recipients remain ECDH-only. The length bound is sized for an
+ML-KEM-1024 ciphertext (1,568 bytes) plus tags or metadata. [Threat Model]
+states what such a scheme protects and what it leaves exposed.
 
 # Threat Model
 
@@ -377,7 +381,9 @@ a hybrid scheme removes the protection the recipient asked for. [Wallet
 guidance] forbids this. Consensus cannot enforce the prohibition, because it
 interprets neither delivery bytes nor note encryption, so a recipient can at
 most detect such a payment and decline to credit it ([Protection depends on each
-sender]). How it detects one is listed in [Open Issues]. Payments to legacy
+sender]). How it detects one is left to the wallet standard: the hybrid
+ML-KEM-768 draft derives hybrid addresses from a separate spending key
+[^hybrid-mlkem768], and [Open Issues] lists other methods. Payments to legacy
 recipients, and all Ironwood notes created before a wallet adopts a hybrid
 scheme, remain exposed to harvest-now-decrypt-later attacks ([What stays
 exposed]). Tags derived from a recipient's public key let anyone who knows that
@@ -590,8 +596,8 @@ them. A full validator decodes every payload and therefore enforces them.
    value balance of variant 0 of the Ironwood bundle applies identically to an
    Ironwood delivery bundle. This includes the bundle-local rules on
    `flagsOrchard`, the limit on the number of actions in a transaction, the
-   Ironwood chain value pool balance, and the block limits of ZIP 218
-   [^zip-0218]: the actions of Ironwood delivery bundles count toward
+   Ironwood chain value pool balance, and the block limits of ZIP 218 [^zip-0218]:
+   the actions of Ironwood delivery bundles count toward
    $\mathsf{OrchardProtocolBlockActionLimit}$ (330 Ironwood actions per block)
    and toward $\mathsf{GlobalShieldedBudget}$ (330 units per block, shared by all
    shielded pools) exactly as actions of variant 0 do.
@@ -1467,7 +1473,11 @@ consensus branch ID are assigned.
   derived from the incoming viewing key alone, so a holder of only that key
   cannot find notes sent under a hybrid scheme. A standard can derive the KEM key
   from the full viewing key, as the full post-quantum privacy draft does in its
-  section 'PQ-private key trees' [^full-pq]. The open question is what each kind
+  section 'PQ-private key trees' [^full-pq], or from the spending key, as the
+  hybrid ML-KEM-768 draft does [^hybrid-mlkem768]; the first keeps viewing keys
+  as they are, and the second keeps the KEM key independent of the full viewing
+  key that wallets share, at the cost that the full viewing key alone no longer
+  finds or reads hybrid notes. The open question is what each kind
   of viewing key carries, including how a holder of an outgoing viewing key
   recovers hybrid notes the wallet sent ([Wallet guidance]).
 
