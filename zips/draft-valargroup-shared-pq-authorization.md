@@ -25,7 +25,7 @@ transparent protocol of ZIP 273 [^zip-0273].
 
 # Abstract
 
-This ZIP lets a version 7 transaction spend 2 to 80 PQ transparent coins
+This ZIP lets a version 7 transaction spend 2 to 512 PQ transparent coins
 with one authorization. Every transparent input must spend a PQ coin with
 the same script commitment, and all inputs must have the same sequence
 number. The coins may have different values. The transaction may include
@@ -101,7 +101,7 @@ signing variant 1 (`01`) for PQ inputs. The number is provisional pending
 assignment by the ZIP Editors. Variant 0 and its digest algorithm are
 unchanged.
 
-If any PQ input selects variant 1, the transaction MUST contain 2 to 80
+If any PQ input selects variant 1, the transaction MUST contain 2 to 512
 PQ inputs inclusive and no legacy transparent inputs. Every PQ input then
 MUST select variant 1 and satisfy [Shared spending rules]. The shared variant
 MUST NOT be used for other inputs or bundles. Shielded bundles and outputs
@@ -243,11 +243,11 @@ Future Dev and Legal Defense Fund Lockbox. Consensus credits the lockbox balance
 directly without creating spendable coinbase outputs. Previously issued
 coins remain spendable, but the stream creates no new coins to consolidate.
 
-Excluding these sweeps, 1,995 single-address transactions exceed the
-80-input limit. Keeping the original input sets would retain 51.4% of
-the estimated group savings. If wallets could split those spends into
-batches of up to 80 inputs, they would retain 77.0% [^sample]. Historical
-ECDSA spends cannot predict future PQ transparent wallet behavior.
+Excluding ZCG sweeps, the 512-input cap retains 69.3% of the estimated
+savings from independent groups if wallets keep the original input sets.
+If wallets can split larger spends into batches of up to 512 inputs,
+that figure rises to 77.2% [^sample]. Historical ECDSA spends cannot
+predict future PQ transparent wallet behavior.
 
 ## Exchange consolidation
 
@@ -291,14 +291,17 @@ action. The output term and other bundles also affect the total fee.
 
 ## Initial limit on shared inputs
 
-At 7,903 bytes per individually signed single-key input, a simple sweep
-fits 40 inputs under ZIP 273's default 320,000-byte relay limit. The
-initial cap doubles that count to 80. This keeps the change incremental
-and makes the cost of coin lookups per transaction easier to analyze.
-Those 80 shared inputs occupy 11,300 bytes and count as 15 input actions.
+Each additional shared input occupies only 43 bytes but still requires
+a coin lookup and a state update. A limit of 512 inputs bounds this work
+per transaction. Excluding ZCG sweeps, 213,219 of the 213,384 single-address
+spends with at least two inputs fit within this limit (99.92%).
+If wallets can split the remaining 165 spends, they retain 99.98% of the
+estimated signature savings of uncapped whole-transaction sharing [^sample].
 
-The cap is independent of local relay settings. Measurements of validation
-cost can inform a higher limit or its removal in a future upgrade.
+At the limit, 512 shared single-key inputs occupy 29,876 bytes and count
+as 38 input actions. The cap is independent of local relay settings.
+Full-block benchmarks of validation time and peak memory will help
+determine whether to keep, adjust or remove the cap.
 
 # Open questions
 
@@ -329,7 +332,7 @@ identifier alone.
 ## Validation cost
 
 Validators can check eligibility in one pass and evaluate the script once.
-The 80-input limit applies per transaction. Several shared transactions
+The 512-input limit applies per transaction. Several shared transactions
 can fit in one block. Before deployment, compare validation time and peak
 memory for full blocks of shared spends and ordinary transparent
 consolidations, including the cost of coin lookups and state updates.
@@ -405,8 +408,9 @@ record. The five inputs require two signatures instead of ten.
   conditional recovery scripts when evaluation verifies at least one
   nonempty signature. Cover two inputs, unequal amounts, different output
   recipients and shielded bundles.
-* Accept 80 shared inputs and reject 81, counting the first input.
-  Accept two otherwise valid 80-input shared transactions in one block.
+* Accept 512 shared inputs and reject 513, counting the first input.
+  Cover the input count encoding transition at 252 and 253 inputs.
+  Accept two otherwise valid 512-input shared transactions in one block.
   Check that the limit does not apply to variant 0.
 * Reject variant 1 with a single input, any legacy input, mixed signing
   variants, unequal commitments or sequences, duplicate outpoints, unsupported
@@ -462,9 +466,9 @@ Wallets would select the signing variant and coordinate signing.
     Apply this only to single-address
     transactions for whole-transaction sharing. Address equality is a proxy
     for eligibility and does not establish a common sequence or spending path.
-    Applying the 80-input limit to whole-transaction sharing saves 974,505
-    signatures without splitting or 1,458,188 with one authorization per
-    batch of up to 80 inputs. Both use the same uncapped group comparison
+    Applying the 512-input limit to whole-transaction sharing saves 1,312,567
+    signatures without splitting or 1,463,237 with one authorization per
+    batch of up to 512 inputs. Both use the same uncapped group comparison
     and omit any subsequent spends needed to combine the proceeds.
 
 [^sweeps]: The sample covers single-output, transparent-only transactions
