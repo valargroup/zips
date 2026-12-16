@@ -332,7 +332,8 @@ open.
 
 ## Wallet-level mitigations and their costs
 
-A wallet standard can reduce these signals at a cost in bandwidth and storage:
+A wallet standard can reduce these signals at a cost in bandwidth, storage and
+fees:
 
 * Use one standard `deliveryLen` for every bundle, so that length does not
   distinguish transactions. Every action, including non-payment outputs and
@@ -346,6 +347,18 @@ A wallet standard can reduce these signals at a cost in bandwidth and storage:
   encapsulated to a freshly generated throwaway key, with any tag fields filled
   as the standard specifies. Payments to legacy recipients remain ECDH-only; the
   throwaway ciphertext only hides which actions are hybrid.
+
+Filling every entry also costs fees. Under [Changes to ZIP 317], every action of
+the bundle, filler included, counts as
+$1 + \mathsf{ceiling}(\mathtt{deliveryLen} / 272)$ logical actions, which is 5
+at 1,088 bytes, against 1 in variant 0. A wallet therefore has a fee incentive
+to send ECDH-only payments in variant 0, which is the split described in
+[Splitting the Ironwood anonymity set]. Whether wallet standards should use the
+variant for every Ironwood transaction is listed in [Open Issues]. The fee
+examples in this ZIP assume the marginal fee of 1,000 zatoshis per logical
+action from Revision 2 of ZIP 317, whose status ZIP 317 gives as Proposed
+[^zip-0317]. At the earlier marginal fee of 5,000 zatoshis, a transaction with
+two Ironwood actions carrying 1,088-byte entries would pay 50,000 zatoshis.
 
 Filling entries with uniformly random bytes instead of a genuine ciphertext is
 cheaper but may not be indistinguishable. In ML-KEM, each ciphertext coefficient
@@ -362,17 +375,29 @@ $(257\sqrt{4} + 767\sqrt{3}) / \sqrt{3329 \cdot 1024} = (514 + 767\sqrt{3}) / \s
 and over the 768 coefficients about $0.997922^{768} \approx 0.2024$. Since the
 total variation distance is at least one minus the Bhattacharyya coefficient,
 the distance between one real ciphertext and one uniform string is at least
-about $1 - 0.2024 \approx 0.80$. Under the stated assumption, a single entry would usually suffice
-to tell random filler from a real ML-KEM-768 ciphertext. We have not verified
-this experimentally.
+about $1 - 0.2024 \approx 0.80$. Under the stated assumption, a single entry
+suffices in practice to tell random filler from a real ML-KEM-768 ciphertext.
 
-Encodings that map KEM ciphertexts to uniform strings may avoid the issue. The
-Xiphos draft describes Kopis as a derivative of Saber, and names its rings R10
-and R13 [^xiphos]. We infer from these names, without having checked the Kopis
-specification, that it uses power-of-two moduli. With a power-of-two modulus,
-rounding a uniform residue to fewer bits gives uniform output, so the argument
-above would not carry over to Xiphos directly. Whether Xiphos ciphertexts are
-indistinguishable from uniform bytes is not established here.
+A simple count shows this. Since $3{,}329 = 3 \cdot 1{,}024 + 257$, a
+coefficient of a real ciphertext takes one of the 257 values with 4 preimages
+with probability $1{,}028 / 3{,}329 \approx 0.309$, and a uniformly random
+10-bit value does so with probability $257 / 1{,}024 \approx 0.251$. Over the
+768 coefficients, the number of such values has a mean of about 237 for a real
+ciphertext and about 193 for random bytes, each with a standard deviation of
+about 12 to 13. A test that decides "real" when the count is at least 215 is
+right about 96 percent of the time on one entry, when real and random entries
+are equally likely. We computed this exactly from the two binomial
+distributions, choosing the threshold that maximizes the success rate.
+
+The argument applies to any scheme that rounds values modulo a $q$ that is not
+a power of two, and a wallet standard needs to check the distribution of its
+own ciphertexts before using random filler. Encodings that map KEM ciphertexts
+to uniform strings may avoid the issue. Xiphos builds on Kopis, a derivative of
+Saber [^xiphos], whose rings R10 and R13 have the power-of-two moduli $2^{10}$
+and $2^{13}$ [^kopis]. With a power-of-two modulus, rounding a uniform residue
+to fewer bits gives uniform output, so the count above does not apply to Xiphos.
+Whether Xiphos ciphertexts are indistinguishable from uniform bytes is not
+established here.
 
 ## Silent fallback and legacy exposure
 
@@ -928,7 +953,11 @@ This ZIP adopts two restrictions and leaves a third open.
   such as a payment output from a non-payment output. It forces every action to the
   largest entry in its bundle and prevents a transaction from mixing, for
   example, a first-contact payment and a later payment under a PIR-lookup design
-  without padding. It does not prevent fingerprinting across transactions.
+  without padding. For the same reason, one transaction cannot pay recipients
+  of two wallet standards whose entry lengths differ: padding the shorter
+  entries to the longer length stops the recipients of the first standard from
+  recognizing them, unless that standard defines such padding. It does not
+  prevent fingerprinting across transactions.
 * **No zero length (adopted).** Variant 0 already expresses "no delivery data",
   and a bundle of this variant whose entries were all empty would carry one
   public bit, the sender's choice of variant, and nothing else. Wallets fill
@@ -978,10 +1007,16 @@ Its main benefit would be composition: because each map is keyed by
 `bundleType` alone, the field could accompany any Ironwood variant, so
 independent changes to the Ironwood action encoding would not need combined
 variants. A wallet that does not recognize the new type could also still decode
-variant 0 Ironwood actions. Both benefits are small once ZIP 231's Ironwood
-encoding is deployed, since ZIP 231 changes the action encoding itself
-([Relationship to other proposals]). The anonymity set split and the
-light-client consequences would be the same as for the variant.
+variant 0 Ironwood actions. Both benefits become small only once ZIP 231's
+Ironwood encoding is deployed, since ZIP 231 changes the action encoding itself
+([Relationship to other proposals]). Until wallets upgrade, the cost of the
+variant is the one [Deployment] describes: wallets and light-client servers that
+have not implemented it do not see even ECDH-only payments in its bundles. A
+further cost of the variant is that every spend authorization signature and
+binding signature in the bundle commits to $\mathsf{IronwoodDeliveryVariant}$
+([Binding of delivery bytes]), so every signer needs new code to sign for it.
+The anonymity set split and the light-client consequences would be the same as
+for the variant.
 
 ## Rationale for the digest shape
 
@@ -1408,11 +1443,15 @@ consensus branch ID are assigned.
   ([Bounded variable length versus a fixed length],
   [Consensus options that reduce fingerprinting]).
 * Whether wallet standards should use v7 and this variant for every Ironwood
-  transaction, departing from ZIP 248's oldest-format recommendation
-  ([Transaction version as a distinguisher]).
-* Whether uniformly random filler is distinguishable from real ML-KEM or Xiphos
-  ciphertexts, including whether Kopis uses power-of-two moduli as inferred
-  here, and whether wallet standards need an encoding to uniform strings
+  transaction, departing from ZIP 248's oldest-format recommendation and paying
+  the fee of filled entries on transactions that pay only legacy recipients
+  ([Transaction version as a distinguisher],
+  [Wallet-level mitigations and their costs]).
+* Whether wallet standards should require genuine ciphertexts as filler, which
+  cost a key generation and an encapsulation per filler entry, or define an
+  encoding of ciphertexts to uniform strings so that random bytes can serve as
+  filler. Random filler is distinguishable from ML-KEM-768 ciphertexts; whether
+  it is distinguishable from Xiphos ciphertexts is not established
   ([Wallet-level mitigations and their costs]).
 * Without a public type code, how a recipient that accepts several schemes
   determines which one an entry uses: one trial per accepted scheme for each
@@ -1458,6 +1497,11 @@ consensus branch ID are assigned.
 * Regeneration of a future proof bound to the signature digest when delivery
   bytes change, including the proposed statement referred to as Hinoki, which
   has no public specification yet ([No change to the proof statement]).
+* Who decides which wallet standards exist and how many may be in use at once.
+  More standards let wallets move between schemes, but each distinct entry
+  length splits the Ironwood anonymity set
+  ([Wallet-level mitigations and their costs],
+  [Consensus options that reduce fingerprinting]).
 * Whether a wallet-level type-code registry should exist, and where. It is out
   of scope for consensus, and public type codes harm privacy.
 * The light-client protocol extension for delivery entries, which servers learn
@@ -1526,5 +1570,7 @@ consensus branch ID are assigned.
 [^full-pq]: [Draft ZIP: Full Post-Quantum Privacy. Jack Grigg. Branch draft-str4d-full-pq-privacy of zcash/zips.](https://github.com/zcash/zips/blob/draft-str4d-full-pq-privacy/zips/draft-str4d-full-pq-privacy.md)
 
 [^hybrid-mlkem768]: [Draft ZIP: Ironwood Hybrid ML-KEM-768 Note Delivery](draft-valargroup-ironwood-hybrid-mlkem768.md)
+
+[^kopis]: [C2SP: Kopis KEM, version 1.0.0](https://c2sp.org/kopis@v1.0.0)
 
 [^xiphos]: [Draft ZIP: Xiphos: Diversifiable Kopis. Jack Grigg. Branch draft-str4d-full-pq-privacy of zcash/zips.](https://github.com/zcash/zips/blob/draft-str4d-full-pq-privacy/zips/draft-str4d-xiphos.md)
