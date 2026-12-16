@@ -3,7 +3,7 @@
     Owners: Roman Akhtariev <roman@valargroup.dev>
     Status: Draft
     Category: Consensus / Wallet
-    Updates: ZIP 248
+    Updates: ZIP 248, ZIP 317
     Created: 2026-12-15
     License: MIT
 
@@ -38,13 +38,14 @@ Ironwood delivery bundle
 
 Delivery entry
 
-: The bytes attached to one action of an Ironwood delivery bundle: a length
-  `deliveryLen` and `deliveryLen` bytes of content. `vDelivery` is the
-  sequence of delivery entries of a bundle.
+: The bytes attached to one action of an Ironwood delivery bundle. Every entry
+  of a bundle is `deliveryLen` bytes long, where `deliveryLen` is encoded once
+  for the whole bundle. `vDelivery` is the sequence of delivery entries of a
+  bundle.
 
 Delivery bytes
 
-: The content bytes of a delivery entry, excluding its length prefix.
+: The bytes of delivery entries, excluding the encoding of `deliveryLen`.
 
 Wallet standard
 
@@ -58,14 +59,25 @@ Hybrid payment
   post-quantum key encapsulation mechanism (KEM), for example ML-KEM-768
   [^fips-203]. Used in this ZIP only as a motivating example.
 
+ECDH-only payment
+
+: A payment whose note encryption key is derived from the ECDH shared secret
+  alone, as in variant 0 of the Ironwood bundle.
+
 Legacy recipient
 
 : A recipient whose address supports only ECDH note encryption.
 
-Non-payment action
+Payment output
 
-: An action that pays no external recipient, such as a dummy action or an
-  action whose output is change returned to the sender.
+: An output that the transaction's author asked for, including change and any
+  other output to the author's own addresses.
+
+Non-payment output
+
+: An output that the transaction builder adds without being asked: the output of
+  a padding (dummy) action, or, in a bundle whose `enableCrossAddress` flag is
+  0, the zero-valued output paired with each spend [^zip-2006].
 
 The following notation is used. $\mathsf{MAX\_DELIVERY\_LEN} = 2048$.
 `compactSize` is the variable-length integer encoding used by ZIP 248. `||`
@@ -75,12 +87,15 @@ hash of `x` with the 16-byte personalization `p`, as in ZIP 248.
 # Abstract
 
 This ZIP registers a new variant of the ZIP 248 Ironwood bundle for v7
-transactions, to activate in NU9. The variant appends one opaque, length-prefixed
-byte string, the delivery entry, to each Ironwood action. Each entry holds up to
-2,048 bytes. Consensus checks only the encoding and the length bound and does
-not interpret the contents. The entries are committed to by the transaction
-identifier and therefore by every signature in the transaction. The proof
-statement, note commitments, nullifiers and value balance are unchanged.
+transactions, to activate in NU9. The variant appends one opaque byte string,
+the delivery entry, to each Ironwood action. All entries of a bundle have the
+same length, from 1 to 2,048 bytes, encoded once for the bundle. Consensus
+checks only the encoding and the length bound and does not interpret the
+contents. Each entry is hashed on its own into the transaction identifier, and
+so is committed to by every signature in the transaction. The proof statement,
+note commitments, nullifiers and value balance are unchanged. The ZIP 317
+conventional fee counts each started 272 bytes of an entry as one more logical
+action.
 
 The purpose is to let wallets adopt new ways to encrypt and discover payments
 without a network upgrade for each scheme. The first intended use is hybrid
@@ -88,13 +103,15 @@ payments, in which the note encryption key also depends on an ML-KEM
 shared secret. The ZIP is agnostic to the scheme and permits arbitrary
 wallet-defined contents.
 
-The bytes are public. Their length and structure can fingerprint wallet
-software, distinguish hybrid from legacy recipients, and distinguish payments
-from non-payment actions. Using the variant at all separates its users from
-users of the existing Ironwood variant and of v6 transactions. Senders gain a
-public metadata channel and can impose decapsulation work on recipients. This
-ZIP documents these costs, the wallet-level mitigations, and consensus-level
-alternatives that remain open.
+The field provides no privacy by itself: what a scheme carried in it protects,
+and what stays exposed, depends on a wallet standard and on every sender
+following it. The bytes are public. Their length and structure can fingerprint
+wallet software and distinguish hybrid from legacy recipients. Using the variant
+at all separates its users from users of the existing Ironwood variant and of v6
+transactions, and a wallet that does not implement the variant cannot read its
+actions. Senders gain a public metadata channel and can impose decapsulation
+work on recipients. This ZIP states its threat model and documents these costs,
+the wallet-level mitigations, and consensus-level alternatives that remain open.
 
 # Motivation
 
@@ -145,38 +162,145 @@ from both the ECDH and an ML-KEM-768 shared secret, and the 1,088-byte KEM
 ciphertext is carried in the delivery entry. The design aim is that breaking
 ECDH alone leaves note contents private. Payments to legacy recipients remain
 ECDH-only. The length bound is sized for an ML-KEM-1024 ciphertext (1,568 bytes)
-plus tags or metadata.
+plus tags or metadata. [Threat Model] states what such a scheme protects and what
+it leaves exposed.
+
+# Threat Model
+
+This section states what a hybrid scheme carried in delivery entries can
+protect, against whom, and what this ZIP itself guarantees. It assumes a wallet
+standard that specifies such a scheme. A forthcoming companion draft specifies
+one, based on ML-KEM-768.
+
+## Adversaries
+
+* A *future discrete-logarithm adversary* records the chain from now on, learns
+  one or more of a recipient's addresses, and later becomes able to compute
+  discrete logarithms on the Pallas curve, for example with a quantum computer.
+  It can then break the ECDH key agreement of every note on chain.
+* A *chain observer* sees every transaction today, including all delivery bytes.
+* A *sender* chooses every byte of its own transactions, including the entries,
+  and can pay any address it knows.
+* A *light-client server* chooses what it serves to the clients that use it.
+
+## What a hybrid scheme protects
+
+Against the future discrete-logarithm adversary, a hybrid scheme whose KEM and
+key derivation remain secure keeps the note plaintext of a hybrid payment
+confidential: its value, memo, diversifier and note randomness. The other fields
+of the action do not reveal them either:
+
+* the value commitment `cv` is a Pedersen commitment, which hides the value
+  perfectly;
+* the note commitment `cmx` hides the note given its randomness, which is in the
+  encrypted plaintext;
+* `ephemeralKey` is a point of a prime-order group, and every such point is a
+  multiple of the recipient's diversified base, so it offers no test without the
+  ephemeral secret, which is derived from the encrypted plaintext;
+* `outCiphertext` is encrypted under a key derived from the sender's outgoing
+  viewing key, a symmetric secret that an address does not reveal;
+* the nullifier revealed when the note is spent is derived with the nullifier
+  deriving key, which an address does not reveal either.
+
+Whether the adversary can tell that an action pays an address it knows then
+depends on whether the entry reveals the KEM public key it was made for. A
+wallet standard needs to argue that it does not (key anonymity).
+
+## What stays exposed
+
+Even with a hybrid scheme, a future discrete-logarithm adversary that knows one
+of a recipient's addresses can recover the incoming viewing key behind it, and
+then learns:
+
+* the contents of every ECDH-only payment to any address derived from that
+  incoming viewing key, including addresses it never saw: payments received
+  before the recipient adopted the scheme, and payments from senders that did
+  not use it. A wallet standard can limit this by deriving hybrid addresses from
+  a key that no ECDH-only address shares;
+* which of the addresses it knows belong to the same incoming viewing key, since
+  it can recover that key from each. Classical diversification does not make
+  addresses unlinkable against this adversary. A scheme that puts one KEM public
+  key in several addresses also makes them linkable today, to anyone
+  ([Linkability across addresses and payments]);
+* the contents of payments that the recipient sends to legacy recipients whose
+  addresses the adversary knows;
+* everything that is public today: transparent inputs and outputs, value
+  balances, fees, the number of actions, timing, and the length and structure of
+  delivery entries.
+
+Spend authorization and the integrity of value balances also rest on discrete
+logarithms. They are outside the scope of this ZIP; ZIP 2005 [^zip-2005]
+addresses recoverability of funds.
+
+## The least careful sender
+
+An address that identifies a hybrid scheme still contains a classical
+diversified transmission key, because the note commitment and the Action circuit
+use it. Anyone who has the address can encrypt a note to that key with ECDH
+alone, and consensus accepts the result, because it does not interpret note
+encryption. A recipient's protection against the future adversary is therefore
+only as strong as the least careful sender that pays it. A recipient can decline
+to credit such a note ([Wallet guidance]), but cannot prevent it, and declining
+does not hide the note from the adversary.
+
+## No privacy from the field alone
+
+This field provides no privacy by itself. It carries bytes. Whether those bytes
+protect anything, and against whom, depends on the wallet standard that defines
+them, on that standard's cryptography, and on senders and recipients following
+it.
+
+## What consensus guarantees
+
+Consensus guarantees that:
+
+* every action of an Ironwood delivery bundle has exactly one entry, and every
+  entry of the bundle has the same length, from 1 to 2,048 bytes;
+* the entries are bound into the transaction identifier and into every signature
+  of the transaction, so that no party without the signing keys can alter,
+  remove, add or reorder entries, or turn the bundle into a variant 0 bundle,
+  without invalidating the transaction.
+
+Consensus does not guarantee that an entry is a well-formed ciphertext, that it
+was made for the recipient of its action, that the recipient can use it, that
+the action's note encryption depends on it, or that a sender used a hybrid
+scheme for an address that identifies one. It does not check that
+`encCiphertext` can be decrypted either. What a light-client server delivers is
+outside consensus.
 
 # Privacy Implications
 
-Delivery bytes are public, unencrypted at the consensus layer, and permanently
-stored by every full node. The privacy properties of any scheme carried in them
+Delivery bytes are public, unencrypted at the consensus layer, and stored by
+every full node that does not prune them. The privacy properties of any scheme carried in them
 depend on the wallet standard. This section describes what the field can reveal
 and what this ZIP leaves to wallet standards. Effects on recipients' resources
 and on signers are described in [Security Considerations].
 
 ## Public length and structure
 
-The length of each entry, any public type code, and any recognizable structure
-can identify:
+Consensus requires every entry of a bundle to have the same length, so length
+does not distinguish the actions of one transaction. Lengths can still differ
+between transactions: consensus permits any length from 1 to 2,048 bytes. The
+length of a bundle's entries, any public type code, and any recognizable
+structure can identify:
 
 * the wallet software or wallet standard that created the transaction, and the
   scheme it uses;
-* whether a payment is to a hybrid recipient or a legacy recipient;
-* whether a payment is a first contact or a later payment, under designs such as
-  PIR lookup in which later payments omit the KEM ciphertext;
-* within one transaction, which action carries the payment and which are
-  non-payment actions, when entries have different lengths.
+* whether a transaction pays hybrid recipients or only legacy recipients;
+* whether a transaction contains only later payments, under designs such as PIR
+  lookup in which later payments omit the KEM ciphertext;
+* within one transaction, which entries are real ciphertexts and which are
+  filler, if their contents differ in structure
+  ([Wallet-level mitigations and their costs]).
 
-Consensus permits any length from 0 to 2,048 bytes and so cannot prevent these
-distinctions. The privacy of the field depends on wallets following a common
-standard.
+Consensus cannot prevent these distinctions. The privacy of the field depends on
+wallets following a common standard.
 
 ## Splitting the Ironwood anonymity set
 
 The `bundleVariant` of each bundle is public. A transaction using the Ironwood
 delivery bundle is distinguishable from one using variant 0 of the Ironwood
-bundle, even when every entry is empty. Until adoption is uniform across
+bundle, whatever its entries contain. Until adoption is uniform across
 wallets, use of the variant divides Ironwood transactions into two groups and
 reveals which group a wallet belongs to. ZIP 248 notes that additive bundle
 introductions can avoid making support for unused features visible on chain
@@ -192,25 +316,27 @@ follow ZIP 248's recommendation therefore send ordinary Ironwood payments as v6
 and delivery-bundle payments as v7, so the transaction version alone separates
 the two groups.
 
-A wallet standard that asks wallets to fill every entry, including those for
-legacy recipients, so that hybrid payments do not stand out, implies using v7
-and the delivery variant for transactions that do not otherwise need them. That
-departs from ZIP 248's recommendation. Which of the two a wallet standard
-should prefer is open.
+A wallet standard that asks wallets to use the delivery variant for every
+payment, including transactions that pay only legacy recipients, so that hybrid
+payments do not stand out, implies using v7 and the delivery variant for
+transactions that do not otherwise need them. That departs from ZIP 248's
+recommendation, and hides those payments from wallets that have not implemented
+the variant ([Deployment]). Which of the two a wallet standard should prefer is
+open.
 
 ## Wallet-level mitigations and their costs
 
 A wallet standard can reduce these signals at a cost in bandwidth and storage:
 
-* Use one standard length for every entry of every action, including
-  non-payment and legacy-recipient actions. Every action then pays for the
-  largest payload the standard supports, for example 1,123 or 1,603 encoded
-  bytes.
+* Use one standard `deliveryLen` for every bundle, so that length does not
+  distinguish transactions. Every action, including non-payment outputs and
+  payments to legacy recipients, then carries the largest payload the standard
+  supports, for example 1,120 or 1,600 bytes.
 * Carry no public type code. The recipient's address identifies the scheme: the
   sender learns it from the address, which is shared off chain, so no identifier
   needs to appear in the transaction. How a recipient that accepts several
   schemes tells them apart is listed in [Open Issues].
-* For legacy recipients and non-payment actions, place a genuine KEM ciphertext
+* For legacy recipients and non-payment outputs, place a genuine KEM ciphertext
   encapsulated to a freshly generated throwaway key, with any tag fields filled
   as the standard specifies. Payments to legacy recipients remain ECDH-only; the
   throwaway ciphertext only hides which actions are hybrid.
@@ -244,16 +370,17 @@ indistinguishable from uniform bytes is not established here.
 
 ## Silent fallback and legacy exposure
 
-A sender that uses ECDH-only encryption for a recipient whose address identifies
+A sender that makes an ECDH-only payment to a recipient whose address identifies
 a hybrid scheme removes the protection the recipient asked for. [Wallet guidance]
 forbids this. Consensus cannot enforce the prohibition, because it interprets
-neither delivery bytes nor note encryption, so enforcement falls to recipients: a
-wallet standard needs to let a recipient detect or refuse such a payment. How it
-does so is listed in [Open Issues]. Payments to legacy recipients, and all Ironwood
-notes created before a wallet adopts a hybrid scheme, remain exposed to
-harvest-now-decrypt-later attacks. Tags derived from a recipient's public key let
-anyone who knows that key recognize the first payment to it, which defeats the
-purpose of the tag for an adversary who has the recipient's address.
+neither delivery bytes nor note encryption, so a recipient can at most detect
+such a payment and decline to credit it ([The least careful sender]). How it
+detects one is listed in [Open Issues]. Payments to legacy recipients, and all
+Ironwood notes created before a wallet adopts a hybrid scheme, remain exposed to
+harvest-now-decrypt-later attacks ([What stays exposed]). Tags derived from a
+recipient's public key let anyone who knows that key recognize the first payment
+to it, which defeats the purpose of the tag for an adversary who has the
+recipient's address.
 
 ## Linkability across addresses and payments
 
@@ -295,29 +422,35 @@ trial-decrypt a hybrid note, a client needs the KEM ciphertext of that action.
 A client can either:
 
 * download every delivery entry, so that the total per-action download becomes
-  about 8.4 times its current size with 1,088-byte entries and about 14.9 times
+  about 8.4 times its current size with 1,088-byte entries and about 14.8 times
   with 2,048-byte entries; or
 * download only small parts (tags or hints) for every action and fetch full
   entries for candidate matches, which reveals the candidates to the server
-  unless the fetch uses PIR or a similarly private method.
+  unless the fetch uses PIR or a similarly private method. Consensus does not
+  know where such a part ends, so a client cannot authenticate it without the
+  rest of its entry ([Rationale for the digest shape]).
 
 ZIP 218 chose its block action limits so that, in its words, the
 "worst-case daily bandwidth for lightweight wallet syncing does not increase
 relative to the current protocol" [^zip-0218-bandwidth]. Its worst case is
 $330 \times 148 \times 3{,}456 = 168{,}791{,}040$ bytes of action data per day
 (169.10 MB including compact block headers). A client that downloads every
-entry would face up to 2.51 GB per day at the maximum entry size, as shown in
-[Sizes and resource growth]. A wallet standard that requires clients to
-download every entry undoes that bound.
+entry would face about 1.41 GB per day with 1,088-byte entries and 2.50 GB per
+day with 2,048-byte entries, as shown in [Sizes and resource growth]: about 8.4
+and 14.8 times ZIP 218's worst case. Whether ZIP 218's limits should account for
+clients that fetch every entry is a decision for those limits, and this ZIP does
+not make it.
 
 A server that serves delivery entries learns at least which blocks and
 transactions a client requests, as today. A PIR server learns the volume and
 timing of queries; what else it learns depends on the PIR scheme. A server can
 also withhold or alter delivery entries it serves, causing the client to miss
-payments. Clients can detect alteration only by fetching enough data to check
-the entries against the transaction identifier, or by binding the entry into the
-note key as described in [Integrity of delivery bytes]. The light-client
-protocol extension that carries delivery entries is not specified by this ZIP.
+payments. A client can check one entry against the transaction identifier given
+the hashes of the other entries of its bundle ([Rationale for the digest shape]),
+and binding the entry into the note key, as described in
+[Integrity of delivery bytes], makes an altered entry fail decryption. The
+light-client protocol extension that carries delivery entries is not specified
+by this ZIP.
 
 # Requirements
 
@@ -327,13 +460,18 @@ protocol extension that carries delivery entries is not specified by this ZIP.
 * Each piece of per-action data is unambiguously associated with one action.
 * The data is committed to by the transaction identifier and by every signature,
   so that no party other than the signers can alter it.
+* Each entry can be authenticated against the transaction identifier, and
+  dropped by a node that has validated it, without the other entries of its
+  bundle.
+* The conventional fee charges for the data in proportion to its length.
 * Consensus validation of the data is cheap, linear in its size, and independent
   of any wallet scheme.
 * The proof statement, note commitments, nullifiers, value balance and the
   existing Ironwood bundle variant remain unchanged.
 * A client that does not understand the new variant can still parse the
   transaction, identify the affected pool, and compute the transaction identifier
-  given the bundle's effects digest, as ZIP 248 provides.
+  given the bundle's effects digest, as ZIP 248 provides. It cannot read the
+  bundle's actions ([Deployment]).
 * The length bound accommodates an ML-KEM-1024 ciphertext together with a tag or
   other metadata.
 
@@ -345,7 +483,8 @@ protocol extension that carries delivery entries is not specified by this ZIP.
 * It does not by itself provide privacy against quantum adversaries, change
   spend authorization, or protect existing notes.
 * It does not add a delivery field to the Orchard or Sapling bundles.
-* It does not change ZIP 317 fees or the ZIP 218 action limits.
+* It does not change the ZIP 218 action limits.
+* It does not define a pruning policy for delivery entries.
 * It does not change the compact block format or the light-client protocol.
 * It does not address wallet recovery from seed or handling of missed payments.
 
@@ -382,21 +521,18 @@ The effecting data of an Ironwood delivery bundle is:
 | varies                   | `nActionsOrchard` | `compactSize`                               | The number of Action descriptions.                           |
 | 820 \* nActionsOrchard   | `vActionsOrchard` | `OrchardActionEffecting[nActionsOrchard]`   | Effecting data for each Action.                              |
 | 1                        | `flagsOrchard`    | `byte`                                      | Flags, with the same bits and per-pool rules as variant 0.   |
-| varies                   | `vDelivery`       | `DeliveryEntry[nActionsOrchard]`            | One delivery entry for each action, in action order.         |
+| varies                   | `deliveryLen`     | `compactSize`                               | The length in bytes of every delivery entry of the bundle.   |
+| deliveryLen \* nActionsOrchard | `vDelivery` | `byte[deliveryLen][nActionsOrchard]`        | One delivery entry for each action, in action order. Not interpreted by consensus. |
 
 The first three fields are byte-identical in encoding and meaning to the
 effecting data of variant 0 of the Ironwood bundle.
 
-Each `DeliveryEntry` is:
-
-| Bytes        | Name          | Data Type            | Description                                       |
-|--------------|---------------|----------------------|---------------------------------------------------|
-| varies       | `deliveryLen` | `compactSize`        | The number of delivery bytes in this entry.       |
-| deliveryLen  | `delivery`    | `byte[deliveryLen]`  | The delivery bytes. Not interpreted by consensus. |
-
-There is no separate count of delivery entries. `vDelivery` has exactly
-`nActionsOrchard` entries, and `vDelivery[i]` belongs to `vActionsOrchard[i]`
-for $0 \leq i < \mathtt{nActionsOrchard}$.
+Entries have no length prefix of their own and there is no separate count of
+entries. `vDelivery` consists of exactly `nActionsOrchard` entries of
+`deliveryLen` bytes each, and `vDelivery[i]`, the bytes at offsets
+$i \cdot \mathtt{deliveryLen}$ to $(i + 1) \cdot \mathtt{deliveryLen} - 1$ of
+`vDelivery`, belongs to `vActionsOrchard[i]` for
+$0 \leq i < \mathtt{nActionsOrchard}$.
 
 ## Authorizing data
 
@@ -422,19 +558,20 @@ them. A full validator decodes every payload and therefore enforces them.
    in a block whose height is below the NU9 activation height.
 2. A coinbase transaction MUST NOT contain an entry for
    $(4, \mathsf{IronwoodDeliveryVariant})$ in any of the three maps.
-3. Each `deliveryLen` MUST be encoded as a canonical `compactSize`: a single
+3. `deliveryLen` MUST be encoded as a canonical `compactSize`: a single
    byte for values from 0 to 252, and the byte `0xFD` followed by the value as a
    2-byte little-endian integer for values from 253 to 65535. Any other encoding
    of the value, including any encoding with a leading byte of `0xFE` or `0xFF`,
    is invalid.
-4. Each `deliveryLen` MUST satisfy
-   $0 \leq \mathtt{deliveryLen} \leq \mathsf{MAX\_DELIVERY\_LEN}$. A parser
-   MUST reject an entry with $\mathtt{deliveryLen} > 2048$ without reading its
-   content.
-5. The effecting data MUST contain exactly `nActionsOrchard` delivery entries
-   after `flagsOrchard`, each complete, with no bytes remaining after the last
-   entry. As under ZIP 248's bundle-aware parsing rule 1, a missing, truncated
-   or extra entry, or any trailing byte, makes the transaction invalid.
+4. `deliveryLen` MUST satisfy
+   $1 \leq \mathtt{deliveryLen} \leq \mathsf{MAX\_DELIVERY\_LEN}$. A parser
+   MUST reject a bundle with $\mathtt{deliveryLen} = 0$ or
+   $\mathtt{deliveryLen} > 2048$ without reading `vDelivery`.
+5. The effecting data MUST contain `deliveryLen` after `flagsOrchard`, followed
+   by exactly $\mathtt{nActionsOrchard} \cdot \mathtt{deliveryLen}$ bytes of
+   `vDelivery`, with no bytes remaining after them. As under ZIP 248's
+   bundle-aware parsing rule 1, a missing `deliveryLen`, a missing or truncated
+   entry, or any trailing byte makes the transaction invalid.
 6. An entry for this variant in `mValuePoolDeltas` MUST have a corresponding
    entry in `mEffectBundles`. An entry in `mEffectBundles` MUST have a
    corresponding entry in `mAuthBundles`, and MUST contain at least one action,
@@ -452,8 +589,8 @@ them. A full validator decodes every payload and therefore enforces them.
 8. A full validator MUST NOT make the validity of a transaction depend on the
    content of delivery bytes, other than through rules 3 to 5, the digests
    specified in [Digests], and the existing transaction and block size limits.
-   In particular, a transaction in which every entry has `deliveryLen = 0` is
-   valid if it is otherwise valid.
+   In particular, any content of the entries, including all-zero bytes, is
+   acceptable in a transaction that is otherwise valid.
 
 For the purposes of the Zcash Protocol Specification, ZIP 218 and ZIP 317
 [^zip-0317], the logical values $\mathtt{nActionsIronwood}$,
@@ -466,18 +603,24 @@ transaction containing an Ironwood delivery bundle are that bundle's
 
 ### Delivery digest
 
-`ironwood_delivery_digest` is a BLAKE2b-256 hash of the concatenation of all
-delivery entries of the bundle, in action order, each in its wire encoding
-(the `compactSize` encoding of `deliveryLen` followed by the delivery bytes):
+Each delivery entry is hashed on its own, and `ironwood_delivery_digest` is a
+BLAKE2b-256 hash of the encoded `deliveryLen` followed by the entry hashes, in
+action order:
 
 ```
+entry_hash[i] = BLAKE2b-256("ZTxIdIrnDlvEHash", vDelivery[i])
+    for 0 <= i < nActionsOrchard
+
 ironwood_delivery_digest = BLAKE2b-256("ZTxIdIrnDlvrHash",
-    vDelivery[0] || vDelivery[1] || ... || vDelivery[nActionsOrchard - 1])
+    compactSize(deliveryLen) || entry_hash[0] || ... || entry_hash[nActionsOrchard - 1])
 ```
 
-The personalization is the 16-byte ASCII string `ZTxIdIrnDlvrHash`. Since a
-bundle has at least one action, the input is never empty. If every entry is
-empty, the input consists of `nActionsOrchard` zero bytes.
+The personalizations are the 16-byte ASCII strings `ZTxIdIrnDlvEHash` and
+`ZTxIdIrnDlvrHash`. `compactSize(deliveryLen)` is the canonical encoding of
+`deliveryLen` as it appears in the effecting data: 1 byte for values below 253
+and 3 bytes otherwise. Since a bundle has at least one action, the input to
+`ironwood_delivery_digest` is $1 + 32 \cdot \mathtt{nActionsOrchard}$ or
+$3 + 32 \cdot \mathtt{nActionsOrchard}$ bytes long.
 
 ### Effects digest of the Ironwood delivery bundle
 
@@ -526,6 +669,26 @@ and the `bundleType` and `bundleVariant` of the bundle containing the signature
 * every Ironwood spend authorization signature and binding signature in an
   Ironwood delivery bundle commits to $\mathsf{IronwoodDeliveryVariant}$.
 
+### Pruning delivery entries
+
+ZIP 248 lets a full node that has validated a transaction prune its authorizing
+data [^zip-0248]. Delivery entries are effecting data, but they reach the
+transaction identifier only through `ironwood_delivery_digest`, so a node that
+has validated a transaction can also drop entries and still recompute the
+transaction identifier, as ZIP 231 allows for memo chunks [^zip-0231]:
+
+* a node that drops every entry of a bundle must keep `ironwood_delivery_digest`,
+  32 bytes per bundle;
+* a node that drops some entries of a bundle and keeps others must keep
+  `deliveryLen`, and `entry_hash[i]` of each dropped entry, 32 bytes per
+  dropped entry. It can then recompute `ironwood_delivery_digest`, and serve each
+  retained entry together with the hashes a client needs to authenticate it.
+
+A node that has dropped entries can no longer serve them, serve the full
+transaction, or validate the transaction again from its own copy. This ZIP does
+not specify a pruning policy or how a pruned transaction is represented in the
+network protocol.
+
 ## Sighash variants
 
 The Ironwood delivery bundle defines sighash variant 0 only, with empty
@@ -544,13 +707,19 @@ affect consensus.
 
 * A wallet that receives Ironwood payments SHOULD support parsing the Ironwood
   delivery bundle by the time NU9 activates. Because the first three fields are
-  identical to variant 0, such a wallet can trial-decrypt actions with its
-  existing keys while ignoring the delivery entries.
+  identical to variant 0, a wallet that parses the bundle can trial-decrypt its
+  actions with its existing keys while ignoring the delivery entries. A wallet
+  that does not parse it cannot read its actions at all ([Deployment]).
 * A wallet SHOULD NOT create an Ironwood delivery bundle unless a wallet
   standard it implements specifies the contents of every entry in that bundle.
 * A wallet that follows a wallet standard SHOULD fill every entry of the bundle,
-  including entries for non-payment and legacy-recipient actions, as that
-  standard specifies, so that entries do not distinguish actions.
+  including entries for non-payment outputs and payments to legacy recipients,
+  with the content that standard specifies, so that entries do not distinguish
+  actions.
+* In a bundle whose `enableCrossAddress` flag is 0, the zero-valued output
+  paired with a spend of a real note has random bytes in place of its note
+  ciphertext [^zip-2006]. A wallet standard SHOULD specify the entry such an
+  output carries.
 * A wallet standard SHOULD NOT place a public type code or other cleartext
   identifier of the scheme in delivery bytes. The scheme SHOULD instead be
   identified by the recipient's address.
@@ -559,7 +728,13 @@ affect consensus.
 * A sender MUST NOT send an ECDH-only payment to a recipient address that
   identifies a hybrid scheme, as defined by the wallet standard. Consensus does
   not enforce this rule. A wallet standard that defines a hybrid scheme SHOULD
-  specify how a recipient detects or refuses such a payment.
+  specify how a recipient detects and refuses such a payment. The note of such a
+  payment is valid and the recipient's keys can spend it; refusing it means not
+  crediting it to the recipient's balance. Such a standard SHOULD therefore
+  specify how refused notes are shown to the user and how they can be swept. It
+  SHOULD also exempt outputs of coinbase transactions, which are ECDH-only
+  because coinbase transactions cannot contain an Ironwood delivery bundle
+  ([Consensus rules]).
 * A wallet standard SHOULD bind the full bytes of the delivery entry, or their
   hash, together with the action's `ephemeralKey` and `cmx`, into the
   derivation of the note encryption key, so that a copied or misdelivered entry
@@ -573,7 +748,8 @@ affect consensus.
   because a change to an entry invalidates every signature in the transaction.
 * A wallet standard SHOULD specify how a signer that did not construct the
   delivery entries, such as a hardware wallet or a co-signer, can check them,
-  or state that it cannot.
+  or state that it cannot. The partially created transaction (PCZT) format that
+  such signers use has no field for delivery entries yet ([Open Issues]).
 
 ## Changes to ZIP 248
 
@@ -656,11 +832,29 @@ Ironwood entries:
         │   ├── ironwood_actions_memos_digest
         │   ├── ironwood_actions_noncompact_digest
         │   └── ironwood_delivery_digest
+        │       ├── deliveryLen
+        │       └── entry_hash (one for each action)
 ```
 
 In the tree diagram of 'Authorizing Data Commitment', note that the
 `ironwood_auth_digest` entry is tagged with the `bundleVariant` of whichever
 Ironwood bundle is present, so it covers both variants.
+
+## Changes to ZIP 317
+
+Add a revision of ZIP 317 [^zip-0317], in effect from NU9 activation, whose
+$\mathit{logical\_actions}$ sum additionally includes a contribution for
+delivery entries:
+
+$$\mathit{contribution}_{\,\mathsf{IronwoodDelivery}} = \begin{cases} \mathtt{nActionsIronwood} \cdot \mathsf{ceiling}\big(\mathtt{deliveryLen} / 272\big), &\textsf{if the transaction contains an Ironwood delivery bundle}, \\ 0, &\textsf{otherwise.} \end{cases}$$
+
+where $\mathtt{nActionsIronwood}$ and $\mathtt{deliveryLen}$ are the
+`nActionsOrchard` and `deliveryLen` fields of that bundle. This is in addition
+to the Ironwood contribution of Revision 1 of ZIP 317, which counts each action
+once. 272 bytes is the size of a memo chunk in ZIP 231 [^zip-0231]: the
+ciphertext of 256 bytes of memo plaintext. For example, an action with a
+1,088-byte entry counts as $1 + 4 = 5$ logical actions, and an action with a
+2,048-byte entry as $1 + 8 = 9$.
 
 # Rationale
 
@@ -672,8 +866,9 @@ interpret serves all of them and lets wallet standards change without a network
 upgrade. Consensus only needs to bound the size, fix the association with an
 action, and commit to the bytes. This keeps post-quantum cryptography and its
 parameter choices out of consensus, in line with ZIP 2004 [^zip-2004]. The cost
-is that consensus cannot enforce any property that would reduce fingerprinting,
-which is discussed below.
+is that consensus can enforce only properties of the shape of the bytes, such as
+equal lengths within a bundle, and none of their content, which is discussed
+below.
 
 ## Bounded variable length versus a fixed length
 
@@ -685,32 +880,39 @@ consensus. A move to ML-KEM-1024, a scheme with tags or hints, or a design that
 omits the ciphertext on later payments would each need a new variant and a
 network upgrade.
 
-This ZIP chooses a bounded variable length for agility, and leaves length
-uniformity to wallet standards. If wallets agree on one length, the on-chain
-result resembles a fixed-length field; if they do not, lengths fingerprint them.
-Which choice is better depends on whether the ecosystem is expected to converge
-on one scheme before NU9. This remains open.
+This ZIP chooses a length bound for agility: the length is fixed within a bundle
+and may differ between transactions. Length uniformity across transactions is
+left to wallet standards. If wallets agree on one length, the on-chain result
+resembles a fixed-length field; if they do not, lengths fingerprint them.
+Whether to fix one length in consensus instead is listed in [Open Issues].
 
 ## Consensus options that reduce fingerprinting
 
-The following restrictions are possible within this design. Each is an open
-choice.
+This ZIP adopts two restrictions and leaves a third open.
 
-* **Equal lengths within a bundle.** Requiring every entry of a bundle to have
-  the same `deliveryLen` would prevent length from distinguishing actions within
-  a transaction. It would force every action to the largest entry in its bundle
-  and prevent a transaction from mixing, for example, a first-contact payment
-  and a later payment under a PIR-lookup design without padding. It does not
-  prevent fingerprinting across transactions.
-* **Allowed lengths or buckets.** Restricting `deliveryLen` to a small set (for
-  example 0, 32, 1,120, 1,600 and 2,048) would reduce the number of distinct
+* **Equal lengths within a bundle (adopted).** One `deliveryLen` for the whole
+  bundle prevents length from distinguishing the actions of one transaction,
+  such as a payment from a non-payment output. It forces every action to the
+  largest entry in its bundle and prevents a transaction from mixing, for
+  example, a first-contact payment and a later payment under a PIR-lookup design
+  without padding. It does not prevent fingerprinting across transactions.
+* **No zero length (adopted).** Variant 0 already expresses "no delivery data",
+  and a bundle of this variant whose entries were all empty would carry one
+  public bit, the sender's choice of variant, and nothing else. Wallets fill
+  every entry with content a wallet standard defines. A combined Ironwood
+  variant with ZIP 231's encoding, in which every Ironwood transaction carries
+  the field ([Relationship to other proposals]), would need to allow
+  `deliveryLen = 0` again, since it would be the only way to send Ironwood
+  actions without entries.
+* **Allowed lengths or buckets (open).** Restricting `deliveryLen` to a small set
+  (for example 32, 1,120, 1,600 and 2,048) would reduce the number of distinct
   fingerprints. Each new size would need a network upgrade, and payloads between
   buckets would be padded.
-* **Forbidding zero length.** Variant 0 already expresses "no delivery data".
-  Forbidding `deliveryLen = 0` would remove a second, larger encoding of the same
-  thing and would push wallets toward filling every entry. It would require
-  wallets to fill entries for actions that carry nothing, which a wallet
-  standard can define, and it rules out an empty entry as a deliberate signal.
+
+A weaker option, which this ZIP does not propose, is relay policy: nodes could
+relay only transactions whose `deliveryLen` is one that a wallet standard uses.
+Miners could still include other lengths, so this would make a deviation
+deliberate rather than impossible.
 
 ## Separate bundle type rather than a variant
 
@@ -755,28 +957,45 @@ rather than inserted into each action and into the compact digest as in the
 upstream draft [^full-pq]. As a result the three action digests are
 computed identically for both variants, the first three fields of the effecting
 data are byte-identical to variant 0, and a parser written for variant 0 can
-read the actions of this variant by stopping before `vDelivery`.
+read the actions of this variant by stopping before `deliveryLen`.
 
-The cost concerns light clients. ZIP 248's compact digest lets a client verify
-the compact part of each action against the transaction identifier given the
-other digests. In the upstream draft the KEM ciphertext is in the compact digest,
-so a client verifying compact data receives it as part of that data. Under this
-ZIP, a client that needs an entry to trial-decrypt a hybrid note receives it
-separately. With a flat hash over all entries, the client can authenticate one
-entry against the transaction identifier only by fetching every entry of the
-bundle. A hash of per-action hashes would let a compact block carry one action's
-entry plus 32-byte hashes of the others, at the cost of one more hash per action.
+ZIP 248's compact digest lets a light client verify the compact part of each
+action against the transaction identifier given the other digests. In the
+upstream draft the KEM ciphertext is in the compact digest, so a client verifying
+compact data receives it as part of that data. Under this ZIP, a client that
+needs an entry to trial-decrypt a hybrid note receives it separately. Each entry
+is therefore hashed on its own, and the leaf hashes the entry hashes, as ZIP 231
+does for memo chunks [^zip-0231]. A client can authenticate one entry given
+`deliveryLen`, the 32-byte hashes of the other entries of its bundle and the
+digests ZIP 248 already uses for compact data, without fetching the other
+entries. A node can drop entries one at a time and keep their hashes
+([Pruning delivery entries]). With a flat hash over all entries, either would
+need every entry of the bundle.
+The cost is about one extra BLAKE2b compression per action: each entry's hash is
+finalized separately, and the outer hash reads 32 more bytes per action. The leaf
+also hashes the encoded `deliveryLen`, so that it commits to every field of the
+effecting data even when entries have been dropped.
+
 How much this matters depends on whether light clients authenticate the data
 they receive against transaction identifiers, which the light-client protocol
 extension would need to decide. That extension is open. Binding each entry into
 the note key, as recommended in [Wallet guidance], makes an altered entry fail
-decryption even when it cannot be authenticated on its own.
+decryption even when it is not authenticated.
 
-Placing delivery bytes in authorizing data was also considered. It would let
-nodes prune them with the rest of the authorizing data, but the bytes would no
-longer be part of the transaction identifier or committed to by signatures, and
-a relaying party could replace them without invalidating the transaction,
-causing recipients to miss payments.
+No digest shape lets a client authenticate part of an entry, such as a discovery
+tag at its start, without the rest of that entry, because consensus does not
+know where the part ends. A scheme in which clients download a short tag for
+every action and fetch the rest only for candidate matches therefore gets no
+authenticated tag from this design. A consensus-visible split of each entry into
+a short fixed-size hint and a body, hashed separately, would provide one, at the
+cost of fixing the hint's size in consensus. Since it changes the encoding,
+adding it later would need another variant. It is listed in [Open Issues].
+
+Placing delivery bytes in authorizing data was also considered. Its advantage,
+that nodes could prune them, is available without it ([Pruning delivery entries]).
+In authorizing data the bytes would no longer be part of the transaction
+identifier or committed to by signatures, and a relaying party could replace
+them without invalidating the transaction, causing recipients to miss payments.
 
 The effects digest of this variant reuses the personalization `ZTxIdIronwd_Hash`
 of variant 0 intentionally: the construction is the variant 0 construction with
@@ -787,37 +1006,41 @@ bytes).
 
 ## Sizes and resource growth
 
-The table below shows example entry sizes. The examples are illustrative; this
-ZIP does not define their contents.
+The table below shows example entry lengths. The examples are illustrative; this
+ZIP does not define their contents. Besides `deliveryLen` bytes per action, a
+bundle carries one `compactSize` encoding of `deliveryLen`, which is 3 bytes for
+every length from 253 to 2,048.
 
-| `deliveryLen` | Encoded entry (bytes) | Example content |
-|--------------:|----------------------:|-----------------|
-| 0 | 1 | No delivery bytes |
-| 32 | 33 | A 32-byte tag alone, for example a later payment under a PIR-lookup design |
-| 1,088 | 1,091 | An ML-KEM-768 ciphertext [^fips-203] or a Xiphos-768 ciphertext [^xiphos] |
-| 1,120 | 1,123 | An ML-KEM-768 ciphertext and a 32-byte tag |
-| 1,132 | 1,135 | An ML-KEM-768 ciphertext and a 44-byte scanning hint |
-| 1,568 | 1,571 | An ML-KEM-1024 ciphertext |
-| 1,600 | 1,603 | An ML-KEM-1024 ciphertext and a 32-byte tag |
-| 2,048 | 2,051 | The maximum, $\mathsf{MAX\_DELIVERY\_LEN}$ |
+| `deliveryLen` | Example content |
+|--------------:|-----------------|
+| 32 | A 32-byte tag alone, for example a later payment under a PIR-lookup design |
+| 1,088 | An ML-KEM-768 ciphertext [^fips-203] or a Xiphos-768 ciphertext [^xiphos] |
+| 1,120 | An ML-KEM-768 ciphertext and a 32-byte tag |
+| 1,132 | An ML-KEM-768 ciphertext and a 44-byte scanning hint |
+| 1,568 | An ML-KEM-1024 ciphertext |
+| 1,600 | An ML-KEM-1024 ciphertext and a 32-byte tag |
+| 2,048 | The maximum, $\mathsf{MAX\_DELIVERY\_LEN}$ |
 
 An Ironwood action of variant 0 occupies 3,158 bytes, excluding per-bundle
 fields: 820 bytes of effecting data, 2,272 bytes of proof and a 66-byte spend
-authorization signature including its `sighashInfo`. The next table shows the
-added storage for one million actions, the increase relative to that action
-size, and the compact data per action if the entry is included with the
-148 bytes that compact blocks carry today.
+authorization signature including its `sighashInfo`. ZIP 248 lets a node prune
+the proof and signature after validation while it keeps the effecting data
+[^zip-0248], so the 820 bytes are what a node cannot prune. A node that keeps
+the delivery entries ([Pruning delivery entries]) adds `deliveryLen` bytes to
+them: 2.3 times as much data per action with a 1,088-byte entry and 3.5 times
+with a 2,048-byte entry. The next table shows this, the smaller increase relative
+to a whole action including its proof and signature, and the compact data per
+action if the entry is sent with the 148 bytes that compact blocks carry today.
 
-| Encoded entry (bytes) | Added per 10^6 actions | Increase per action | Compact data per action (bytes) |
-|----------------------:|-----------------------:|--------------------:|--------------------------------:|
-| 1 | 1 MB | 0.03% | 149 |
-| 33 | 33 MB | 1.0% | 181 |
-| 1,091 | 1.091 GB | 34.5% | 1,239 |
-| 1,123 | 1.123 GB | 35.6% | 1,271 |
-| 1,135 | 1.135 GB | 35.9% | 1,283 |
-| 1,571 | 1.571 GB | 49.7% | 1,719 |
-| 1,603 | 1.603 GB | 50.8% | 1,751 |
-| 2,051 | 2.051 GB | 64.9% | 2,199 |
+| `deliveryLen` | Effecting data per action (bytes) | Relative to 820 bytes | Increase of a whole action (3,158 bytes) | Compact data per action (bytes) | Relative to 148 bytes |
+|------:|------:|------:|------:|------:|------:|
+| 32 | 852 | 1.04 times | 1.0% | 180 | 1.2 times |
+| 1,088 | 1,908 | 2.33 times | 34.5% | 1,236 | 8.4 times |
+| 1,120 | 1,940 | 2.37 times | 35.5% | 1,268 | 8.6 times |
+| 1,132 | 1,952 | 2.38 times | 35.8% | 1,280 | 8.6 times |
+| 1,568 | 2,388 | 2.91 times | 49.7% | 1,716 | 11.6 times |
+| 1,600 | 2,420 | 2.95 times | 50.7% | 1,748 | 11.8 times |
+| 2,048 | 2,868 | 3.50 times | 64.9% | 2,196 | 14.8 times |
 
 The ZIP 218 action limits [^zip-0218], not the 2,000,000-byte block size limit,
 bound Ironwood data per block. A block holds at most 330 Ironwood actions
@@ -825,22 +1048,22 @@ bound Ironwood data per block. A block holds at most 330 Ironwood actions
 global shielded budget of 330 units shared with the Orchard and Sapling pools.
 At the 25-second block target spacing there are $86{,}400 / 25 = 3{,}456$
 blocks per day, so at most $330 \times 3{,}456 = 1{,}140{,}480$ Ironwood actions
-per day. The worst cases, excluding per-transaction and per-bundle overhead,
-are:
+per day. The worst cases, excluding per-transaction and per-bundle overhead
+(for delivery entries, at most 3 bytes per bundle), are:
 
-| Encoded entry (bytes) | Ironwood actions per block (bytes) | Added delivery bytes per day | Light-client download per day if every entry is fetched |
-|----------------------:|-----------------------------------:|-----------------------------:|--------------------------------------------------------:|
+| `deliveryLen` | Ironwood actions per block (bytes) | Added delivery bytes per day | Light-client download per day if every entry is fetched |
+|--------------:|-----------------------------------:|-----------------------------:|--------------------------------------------------------:|
 | none (variant 0) | $330 \times 3{,}158 = 1{,}042{,}140$ | 0 | $330 \times 148 \times 3{,}456 \approx 168.79$ MB |
-| 1,091 | $330 \times 4{,}249 = 1{,}402{,}170$ | $330 \times 1{,}091 \times 3{,}456 \approx 1.244$ GB | $330 \times 1{,}239 \times 3{,}456 \approx 1.413$ GB |
-| 2,051 | $330 \times 5{,}209 = 1{,}718{,}970$ | $330 \times 2{,}051 \times 3{,}456 \approx 2.339$ GB | $330 \times 2{,}199 \times 3{,}456 \approx 2.508$ GB |
+| 1,088 | $330 \times 4{,}246 = 1{,}401{,}180$ | $330 \times 1{,}088 \times 3{,}456 \approx 1.241$ GB | $330 \times 1{,}236 \times 3{,}456 \approx 1.410$ GB |
+| 2,048 | $330 \times 5{,}206 = 1{,}717{,}980$ | $330 \times 2{,}048 \times 3{,}456 \approx 2.336$ GB | $330 \times 2{,}196 \times 3{,}456 \approx 2.504$ GB |
 
 Ironwood actions with maximum entries occupy about 1.72 MB of a block, below the
 2,000,000-byte limit. At the maximum entry size, the chain can grow by about
-2.34 GB of delivery bytes per day, or about 854 GB per year
-($2{,}339{,}124{,}480 \times 365$ bytes). The light-client figures exclude
-compact block headers, which ZIP 218 counts at about 0.31 MB per day.
-Validation adds one BLAKE2b pass over the entries; the main costs are bandwidth
-and storage.
+2.34 GB of delivery bytes per day, or about 853 GB per year
+($2{,}335{,}703{,}040 \times 365$ bytes), for nodes that keep the entries. The
+light-client figures exclude compact block headers, which ZIP 218 counts at
+about 0.31 MB per day. Validation hashes each entry once and the entry hashes
+once more; the main costs are bandwidth and storage.
 
 ## Choice of the length bound
 
@@ -849,8 +1072,8 @@ tags, hints or other metadata, so a wallet standard can move from ML-KEM-768 to
 ML-KEM-1024 without a network upgrade. The value is an engineering proposal. It
 needs a resource analysis of mempool memory, relay bandwidth, storage and
 light-client bandwidth before it is fixed. Through the ZIP 218 action limits, the
-delivery bytes in a block are bounded by $330 \times 2{,}051 = 676{,}830$ bytes.
-This ZIP adds no separate limit on delivery bytes per transaction or per bundle;
+entries in a block are bounded by $330 \times 2{,}048 = 675{,}840$ bytes, plus at
+most 3 bytes of encoded `deliveryLen` for each bundle. This ZIP adds no separate limit on delivery bytes per transaction or per bundle;
 whether one is needed is open.
 
 The bound does not cover every candidate scheme. HQC, the code-based KEM that
@@ -864,19 +1087,20 @@ action limits:
 
 | $\mathsf{MAX\_DELIVERY\_LEN}$ | Largest content it holds | Delivery bytes per block, worst case | Added delivery bytes per day, worst case |
 |------:|------------------------------------------|--------:|----------------------------:|
-| 1,120 | An ML-KEM-768 or Xiphos-768 ciphertext and a 32-byte tag | 370,590 | about 1.281 GB (45% less) |
-| 1,600 | An ML-KEM-1024 ciphertext and a 32-byte tag | 528,990 | about 1.828 GB (22% less) |
-| 2,048 | An ML-KEM-1024 ciphertext and 480 further bytes | 676,830 | about 2.339 GB |
+| 1,120 | An ML-KEM-768 or Xiphos-768 ciphertext and a 32-byte tag | 369,600 | about 1.277 GB (45% less) |
+| 1,600 | An ML-KEM-1024 ciphertext and a 32-byte tag | 528,000 | about 1.825 GB (22% less) |
+| 2,048 | An ML-KEM-1024 ciphertext and 480 further bytes | 675,840 | about 2.336 GB |
 
 Most of the space above the length that wallets use is idle. This ZIP
 recommends that wallets agree on one length
 ([Bounded variable length versus a fixed length]), which is 1,088 bytes for
 ML-KEM-768. Until a wallet standard moves to a larger scheme, the bytes between
-that length and the bound buy only the option of a later migration, while any
-sender can fill them at no extra fee ([Fees]).
+that length and the bound buy only the option of a later migration, while a
+sender that fills them pays one logical action for each started 272 bytes per
+action ([Rationale for the fee]).
 
 The value 2,048 has no meaning in the encoding: every length from 253 to 65,535
-takes the same 3-byte `compactSize` prefix.
+takes the same 3-byte `compactSize` encoding.
 
 ## Rationale for excluding coinbase transactions
 
@@ -890,8 +1114,9 @@ transactions keeps consensus independent of delivery bytes in the one place
 where consensus still decrypts notes. The cost is that miners cannot receive
 coinbase outputs through a hybrid scheme or use delivery bytes in coinbase
 transactions, for example to help a hybrid-only wallet discover a coinbase
-output. If ZIP 2004 [^zip-2004] is deployed, this exclusion could be
-reconsidered.
+output, and that a recipient that declines ECDH-only payments at hybrid
+addresses has to make an exception for coinbase outputs ([Wallet guidance]). If
+ZIP 2004 [^zip-2004] is deployed, this exclusion could be reconsidered.
 
 ## No change to the proof statement
 
@@ -903,34 +1128,40 @@ public specification yet. If that statement or another one is bound to the
 signature digest, it would need to be regenerated when delivery bytes change,
 even though it has no constraints that depend on encryption.
 
-## Fees
+## Rationale for the fee
 
 ZIP 317 [^zip-0317] charges Ironwood by the number of actions, not by bytes.
-Under this ZIP, two transactions with the same number of Ironwood actions can
-differ by up to 2,050 bytes per action, about 65% of the size of an action of
-variant 0.
+Without a change, two transactions with the same number of Ironwood actions
+could differ by up to 2,048 bytes per action, about 65% of the size of an action
+of variant 0, at the same price. Actions already carry about 660 sender-chosen
+bytes: consensus does not check that `encCiphertext` (580 bytes) and
+`outCiphertext` (80 bytes) of a non-coinbase action are encryptions of anything.
+Free delivery bytes would let each action carry up to 2,708 such bytes, about
+4.1 times as many, for one marginal fee.
 
-Actions already carry about 660 sender-chosen bytes: consensus does not check
-that `encCiphertext` (580 bytes) and `outCiphertext` (80 bytes) of a
-non-coinbase action are encryptions of anything. This ZIP adds up to 2,048 more
-per action at the same price.
+[Changes to ZIP 317] therefore counts each started 272 bytes of an entry, per
+action, as one logical action, the unit in which ZIP 231 charges for memo chunks
+[^zip-0231]. With the marginal fee of 1,000 zatoshis per logical action set by
+Revision 2 of ZIP 317 (proposed in ZIP 2009 [^zip-2009]):
 
-For comparison, with the marginal fee of 1,000 zatoshis per logical action set
-by Revision 2 of ZIP 317 (proposed in ZIP 2009 [^zip-2009]):
+* delivery bytes cost about $1{,}000 / 272 \approx 3.68$ zatoshis per byte when
+  they fill whole chunks, the same as ZIP 231 memo chunks, against about
+  $1{,}000 / 3{,}158 \approx 0.32$ zatoshis per byte for a whole variant 0
+  action;
+* an action with a 1,088-byte entry, exactly 4 chunks, costs 5,000 zatoshis
+  instead of 1,000;
+* filling every block with 330 actions carrying 2,048-byte entries, 9 logical
+  actions each, costs about
+  $330 \times 9 \times 3{,}456 \times 1{,}000 = 10{,}264{,}320{,}000$ zatoshis,
+  about 102.6 ZEC per day, against about 11.4 ZEC per day to fill every block
+  with variant 0 actions.
 
-* a variant 0 Ironwood action costs about $1{,}000 / 3{,}158 \approx 0.32$
-  zatoshis per byte, and an action with a 2,048-byte entry about
-  $1{,}000 / 5{,}209 \approx 0.19$, with the delivery bytes themselves free;
-* Revision 3 of ZIP 317 (Draft) counts transparent input bytes as
-  $\mathsf{ceiling}((5T + P) / 800)$ logical actions, about 6.25 zatoshis per
-  legacy input byte and 1.25 per PQ input byte;
-* ZIP 231 [^zip-0231] (Draft) charges one marginal fee for each 272-byte memo
-  chunk beyond two free chunks, about 3.68 zatoshis per byte, a precedent for a
-  per-chunk charge.
-
-The options are to leave the fee unchanged, to add a per-byte term, or to count
-delivery bytes as additional logical actions in chunks. This ZIP leaves fees
-unchanged pending measurement.
+There is no free allowance, unlike the two free memo chunks of ZIP 231: every
+action of this variant carries an entry, and variant 0 remains available, at the
+old price, for transactions that need none. The contribution changes only the
+conventional fee and the ZIP 317 relay and block-production rules that use
+logical actions. The ZIP 218 action limits count actions, not logical actions,
+and are unchanged.
 
 ## Relationship to other proposals
 
@@ -975,10 +1206,12 @@ every signature. This protects recipients from a relaying party that replaces
 the bytes to make a payment undiscoverable.
 
 Entries are public and can be copied verbatim into other actions or other
-transactions. With the flat digest, an entry delivered separately from its
-transaction, for example by a light-client server, cannot be authenticated on its
-own. If the note key derivation does not bind the entry to its action, a copied
-or misdelivered entry could be attributed to the wrong action. The upstream
+transactions. An entry delivered separately from its transaction, for example by
+a light-client server, can be authenticated only if the client also receives the
+hashes of the other entries of its bundle and the other digests of the
+transaction identifier, and checks them against a transaction identifier it
+trusts. If the note key derivation does not bind the entry to its action, a
+copied or misdelivered entry could be attributed to the wrong action. The upstream
 draft's hybrid KDF hashes the ECDH shared secret, `ephemeralKey` and the KEM
 shared secret, but not the ciphertext [^full-pq]; Xiphos derives its shared
 secret from a hash of the ciphertext [^xiphos], so that construction binds the
@@ -991,8 +1224,8 @@ entry, `ephemeralKey` and `cmx` into the note key.
 Consensus performs no cryptographic operation on delivery bytes. The security of
 consensus therefore does not depend on the security of any wallet scheme, and a
 broken wallet scheme cannot make an invalid transaction valid. Parsing is bounded:
-each entry has a canonical length prefix of at most three bytes and at most 2,048
-content bytes, and an oversize length is rejected before its content is read.
+each bundle has one canonical length of at most three bytes, each entry has 1 to
+2,048 bytes, and a zero or oversize length is rejected before any entry is read.
 
 ## Capabilities given to senders
 
@@ -1041,17 +1274,19 @@ check that an entry is a correct encapsulation to the intended recipient. A
 compromised host can make a payment undiscoverable, or encapsulate to a key the
 attacker controls, which restores the harvest-now-decrypt-later exposure that the
 hybrid scheme was meant to remove. The signature still commits to the entries,
-so the signer approves whatever the host constructed.
+so the signer approves whatever the host constructed. The PCZT format that such
+signers use has no field for delivery entries yet ([Open Issues]).
 
 ## Public data on chain
 
-Delivery bytes are public and permanently stored. Unlike memos, which are
-encrypted and limited to 512 bytes per action, they can carry up to 2,048
-unencrypted bytes per action, and they cannot be pruned with authorizing data.
-Together with the roughly 660 unchecked bytes already in each action, this makes
-it cheaper to store arbitrary data, including unwanted content, in every full
-node's copy of the chain. The fee rules discussed in [Fees] affect how cheap
-this is.
+Delivery bytes are public and remain on chain. Unlike memos, which are encrypted
+and limited to 512 bytes per action, they can carry up to 2,048 unencrypted bytes
+per action. A node can drop them after validation ([Pruning delivery entries]),
+but nodes that serve full transactions keep them. Together with the roughly 660
+unchecked bytes already in each action, this makes it cheaper to store arbitrary
+data, including unwanted content, in the copies of the chain that full nodes keep.
+The fee in [Changes to ZIP 317] charges for delivery bytes at the rate ZIP 231
+charges for memo chunks ([Rationale for the fee]).
 
 # Deployment
 
@@ -1064,68 +1299,53 @@ reorganization across the activation height.
 
 Wallets and other clients need to parse the variant by NU9 activation. A client
 that does not recognize the variant can still parse the transaction and identify
-the affected pool, as ZIP 248 provides, but cannot read its actions without
-support for this variant and needs a supplied effects digest to compute the
-transaction identifier.
+the affected pool, as ZIP 248 provides, and needs a supplied effects digest to
+compute the transaction identifier. It cannot read the bundle's actions at all,
+because ZIP 248 parsers treat the payload of an unrecognized variant as opaque
+bytes. That includes ordinary ECDH-only payments carried in an Ironwood delivery
+bundle: a wallet that has not implemented this variant does not see them until
+it does. A wallet standard that asks senders to use the variant for every
+payment, including payments to legacy recipients
+([Transaction version as a distinguisher]), has this cost while wallets upgrade.
+
+Older transaction formats, and variant 0 of the Ironwood bundle, remain valid
+for the Ironwood pool after NU9. Use of this variant is therefore itself visible
+([Splitting the Ironwood anonymity set]). Retiring the older formats for the pool
+at a later network upgrade would remove that distinguisher; it is a separate
+decision that this ZIP does not make.
 
 # Reference implementation
 
-A reference implementation is in progress. It uses two placeholder values that
-this ZIP does not propose for assignment: the `bundleVariant` value 2, because
+Implementations of this draft use two placeholder values that this ZIP does not
+propose for assignment: the `bundleVariant` value 2, because
 ZIP 248 provisionally assigns Ironwood variant 1 to ZIP 231, and the NU9
 consensus branch ID `0x3d9f4c21`, on regtest only. No Mainnet or Testnet
 activation heights are defined.
 
 # Test Vectors
 
-## Delivery digest
+## Delivery digest vectors
 
-Each row hashes the concatenation of the delivery entries in their wire encoding,
-with the personalization `ZTxIdIrnDlvrHash`. Values are hexadecimal, in the byte
-order BLAKE2b outputs them.
+Each vector gives `deliveryLen`, the entries in action order, and the digests
+computed as in [Delivery digest]. Entries and digests are hexadecimal; digests
+are in the byte order BLAKE2b outputs them.
 
-| Entries | Hashed input | `ironwood_delivery_digest` |
-|---|---|---|
-| one empty entry | `00` | `b71baed486acb35efd4766a0b3a13584ca320bdce9329c54b013c51351cbdccc` |
-| two empty entries | `0000` | `530b125073bcc892c37f6bd382e74d040a40483126e3aaedffe4562fc0908da2` |
-| entries of 0, 1 and 3 bytes | `0001ab03000102` | `94f034a4814396f250f554b0cf144d44c81d86a5ce4129d442ba498ac0db4874` |
+* `deliveryLen` = 1, one entry `ab`:
+  * `entry_hash[0]` = `b8d271ecacce6799b1253cee23fe8701771853a92df0c954bd0a9d028dac609e`
+  * `ironwood_delivery_digest` = `3f34e9506914b36b396c41323e00c2517383266491ee12c0277a88c615e2416d`
+* `deliveryLen` = 3, entries `000102` and `030405`:
+  * `ironwood_delivery_digest` = `bf56ab306f1f3984a3668d490a7a6471d85b29d080f2bf7fd5049dbd58bbe1d6`
+* `deliveryLen` = 1,088, one entry of 1,088 bytes of `01` and one of 1,088 bytes of `02`:
+  * `ironwood_delivery_digest` = `5b7ce30209d3db918e8caa262edfcf80ead3c5bc5790017663f34d6aded9c9b1`
 
-## Whole transactions
-
-The reference implementation freezes three v7 transactions that carry this
-variant, each with two Ironwood actions, under the placeholder consensus branch
-ID `0x3d9f4c21`. The first also carries transparent, Sapling and Orchard bundles;
-the other two carry a transparent bundle. For each transaction it records the
-transaction ID, the authorizing data commitment and every signature digest,
-23 signature digests in all.
-
-| | Entry lengths | `ironwood_delivery_digest` | Ironwood effects digest | Transaction ID digest |
-|---|---|---|---|---|
-| 1 | 253, 2,048 | `294fd3513a30a4554e6ffbd4365ac5ef893abfc1d5f20ba9733b8a53c2c54f9a` | `cf30c9d154161cbff621ce5d59050ebc125ef53bb25a223f8f9c6e2264cad534` | `7dc63e0049f84165c096207a12d1c885456ff7a7b3a2d8107263909126f0f049` |
-| 2 | 0, 0 | `530b125073bcc892c37f6bd382e74d040a40483126e3aaedffe4562fc0908da2` | `5174085575619d311829270293b175822cf594522ef51105427383ecd0e4eaa3` | `e07ef85b842db29e7e6feb9f2ecb0ea38b086ae76432ed5bd14f251d52c1d793` |
-| 3 | 32, 1,600 | `13c0ff53ddeaa93a61c06f418a3e831b30a9d7b345785d593289724a3b11fdc5` | `1bbe303c7b7bbd0ae00b919d30ecdce99a4b8d3d82adff54bddf410769d1ff60` | `578bf2b82bc8b48e20b79cd46ed7588c8a9bbad9f7bc72423fe233f33200b80c` |
-
-The transaction bytes are between 9,873 and 23,699 bytes long and are not
-reproduced here. These vectors exercise encoding and digests only: their proofs
-and signatures do not verify. They were generated by the reference
-implementation and checked by an independent Python implementation of this
-specification. They will change when the variant number and the consensus branch
-ID are assigned.
-
-The reference implementation also tests bundles with entries whose `deliveryLen`
-is 0, 32, 252, 253, 1,088, 1,120, 1,568, 1,600 and 2,048, and rejection of a
-non-canonical `compactSize`, a `deliveryLen` of 2,049, missing, extra and
-truncated entries, trailing bytes, use in a coinbase transaction, and use before
-activation.
+Vectors for whole transactions that carry this variant are to be added.
 
 # Open Issues
 
-* Fixed length versus bounded variable length: whether agility is worth the
-  fingerprinting risk
-  ([Bounded variable length versus a fixed length]).
-* Whether to require equal entry lengths within a bundle, restrict lengths to an
-  allowed set, or forbid zero length
-  ([Consensus options that reduce fingerprinting]).
+* Whether to fix one length, or a small set of allowed lengths, in consensus
+  instead of a bound, and whether agility is worth the fingerprinting risk
+  ([Bounded variable length versus a fixed length],
+  [Consensus options that reduce fingerprinting]).
 * Whether wallet standards should use v7 and this variant for every Ironwood
   transaction, departing from ZIP 248's oldest-format recommendation
   ([Transaction version as a distinguisher]).
@@ -1137,11 +1357,10 @@ activation.
   determines which one an entry uses: one trial per accepted scheme for each
   action, an identifier inside encrypted data, or another method
   ([Wallet-level mitigations and their costs]).
-* How a recipient enforces the prohibition on ECDH-only payments to addresses
-  that identify a hybrid scheme, which consensus cannot enforce: for example by
-  refusing ECDH-only notes received at addresses it issued as hybrid, or by
-  deriving hybrid addresses from keys that ECDH-only decryption does not use,
-  and what happens to funds sent in violation
+* How a recipient detects ECDH-only payments to addresses that identify a hybrid
+  scheme, which consensus cannot prevent: for example by checking a stored list
+  of the addresses it issued as hybrid, which a restore from seed loses, or by
+  deriving hybrid addresses from keys that ECDH-only decryption does not use
   ([Silent fallback and legacy exposure]).
 * Whether an identifier of the scheme should be an input to the derivation of
   the note encryption key, so that a sender and recipient that assume different
@@ -1150,11 +1369,9 @@ activation.
   before interpreting them, for example from the ECDH shared secret, so that
   entries of every scheme and filler look alike, and what such masking reveals
   to an adversary who later breaks ECDH.
-* Digest placement and shape: a separate flat leaf, a hash of per-action hashes,
-  or inclusion in the compact digest, and the effect on compact blocks
-  ([Rationale for the digest shape]).
-* Authentication of entries delivered separately from their transaction
-  ([Integrity of delivery bytes]).
+* Whether to split each entry, in consensus, into a short fixed-size hint and a
+  body hashed into separate leaves, so that a client can authenticate a hint
+  without fetching the body ([Rationale for the digest shape]).
 * Whether the ZIP Editors prefer a distinct personalization for the effects
   digest of this variant ([Rationale for the digest shape]).
 * Resource analysis for $\mathsf{MAX\_DELIVERY\_LEN} = 2048$, including whether
@@ -1164,8 +1381,11 @@ activation.
   desktop and mobile devices ([Recipient scanning cost]).
 * Arbitrary public data on chain and the associated content and spam concerns
   ([Public data on chain]).
-* Fees for delivery bytes: unchanged, per byte, or per chunk ([Fees]).
+* Whether the fee for delivery bytes should use a chunk size other than ZIP 231's
+  272 bytes, or a free allowance ([Rationale for the fee]).
 * Block size, bandwidth and storage growth ([Sizes and resource growth]).
+* A pruning policy for delivery entries, and how a pruned transaction is
+  represented in the network protocol ([Pruning delivery entries]).
 * The variant number, and whether the delivery field should be a standalone
   Ironwood variant or part of one combined variant with ZIP 231's Ironwood
   encoding if both are deployed in the same network upgrade
@@ -1179,14 +1399,21 @@ activation.
   has no public specification yet ([No change to the proof statement]).
 * Whether a wallet-level type-code registry should exist, and where. It is out
   of scope for consensus, and public type codes harm privacy.
-* The light-client protocol extension for delivery entries, and which servers
-  learn what ([Light clients]).
+* The light-client protocol extension for delivery entries, which servers learn
+  what, and whether ZIP 218's action limits should account for clients that fetch
+  every entry ([Light clients]).
+* The PCZT format, which hardware wallets and multi-party signing use, has no
+  field for delivery entries. Wallet tooling
+  needs to add one before such signers can produce transactions with this
+  variant ([Signers that do not construct entries]).
 * Recovery from seed and handling of missed payments, which wallet standards
   need to address and this field does not.
-* Viewing-key delegation for schemes that add a secret: a KEM decapsulation key
-  is not derivable from an existing incoming viewing key, so a holder of only
-  that viewing key cannot find notes sent under a hybrid scheme. Wallet
-  standards need to define what a viewing key carries.
+* Viewing keys for schemes that add a secret: a KEM decapsulation key cannot be
+  derived from the incoming viewing key alone, so a holder of only that key
+  cannot find notes sent under a hybrid scheme. A standard can derive the KEM key
+  from the full viewing key, as the full post-quantum privacy draft does in its
+  section 'PQ-private key trees' [^full-pq]. The open question is what each kind
+  of viewing key carries.
 
 # References
 
@@ -1219,6 +1446,8 @@ activation.
 [^zip-2004]: [ZIP 2004: Remove the dependency of consensus on note encryption](zip-2004.rst)
 
 [^zip-2005]: [ZIP 2005: Ironwood Quantum Recoverability](zip-2005.md)
+
+[^zip-2006]: [ZIP 2006: Restricting Transfers into the Orchard Pool](zip-2006.md)
 
 [^zip-2009]: [ZIP 2009: Reduce Marginal Fee to 1000 Zatoshis and Raise the Weight Ratio Cap to 10](zip-2009.md)
 
