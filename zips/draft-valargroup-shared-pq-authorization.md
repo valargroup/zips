@@ -25,17 +25,16 @@ transparent protocol of ZIP 273 [^zip-0273].
 * The **first member** has the lowest position in its group and carries its
   complete unlocking script (`scriptSig`). A **subsequent member** is any other
   member of that group.
-* An **eligible body** is a spending script that exactly matches one of the two
-  templates specified in [Eligible script bodies].
 * `LE16(i)` encodes an unsigned integer in two bytes, least significant byte
   first. `CompactSize` denotes the canonical variable-length integer encoding
   used by ZIP 248. `||` denotes byte concatenation. Byte literals are hexadecimal.
 
 # Abstract
 
-This ZIP introduces an optional and backwards-compatible way for a  signature digest variant for PQ transparent
-inputs in version 7 transactions. Inputs with identical eligible spending
-conditions and sequence numbers can share one authorization. A single-key
+This ZIP introduces an optional and backwards-compatible signature digest
+variant for PQ transparent inputs in version 7 transactions. Inputs with
+identical spending commitments and sequence numbers can share one
+authorization when evaluation verifies at least one signature. A single-key
 group requires one signature. A $k$-of-$n$ multisignature group requires $k$
 signatures in total, regardless of how many coins the group spends.
 
@@ -70,7 +69,7 @@ address for script-hash spends, gives an estimated reduction of 37.8% of all
 signatures for single-key spends alone or 55.2% including multisig. For each
 set of $m$ inputs with $s$ signatures, the estimate retains $\lfloor s/m \rfloor$
 signatures. These historical ECDSA data measure address reuse. The estimate
-does not check sequences, exact script forms, key ordering or key counts.
+does not check sequences or whether inputs used the same spending path.
 It cannot predict the savings for PQ transparent users.
 
 # Privacy Implications
@@ -88,8 +87,9 @@ not require public key reuse across different addresses.
 
 # Requirements
 
-* Let a single-key owner or a threshold of cosigners authorize a specified
-  set of eligible inputs once, including inputs with different values.
+* Let a signer or set of signers authorize a specified set of inputs with
+  identical spending commitments and sequence numbers once, including inputs
+  with different values.
 * Bind every signature to the full payment, all spent transparent coins and
   the exact group of inputs whose spending conditions it satisfies.
 * Preserve existing output commitments, individual spending paths and
@@ -99,9 +99,9 @@ not require public key reuse across different addresses.
 # Non-requirements
 
 This proposal does not aggregate signatures from distinct keys, share an
-authorization across transactions or different commitments, or allow arbitrary
-scripts to share an execution. It does not change Bonsai, the transaction
-format version, fee weights, expiry rules or consensus branch binding.
+authorization across transactions or different commitments, or group spends
+that verify no signature. It does not change Bonsai, the transaction format
+version, fee weights, expiry rules or consensus branch binding.
 
 # Specification
 
@@ -116,8 +116,8 @@ signatures or bundles. All rules of ZIPs 248 and 273 continue to apply except
 where explicitly amended below.
 
 The creation height of a spent coin is immaterial to grouping. Grouping is
-optional. An eligible input may use individual authorization even when another
-input in the transaction spends a coin with the same commitment.
+optional. An input may use individual authorization even when another input in
+the transaction spends a coin with the same commitment.
 
 ## Changes to ZIP 248
 
@@ -204,51 +204,14 @@ authorizing digest.
 
 ## Changes to ZIP 273
 
-### Eligible script bodies
+### Group compatibility
 
 Apply the following restrictions only when spending with variant 1. Output
 creation is unchanged. Each group MUST spend distinct outpoints of format 0,
 scheme 1 (Bonsai) with identical 32-byte commitments and identical input
-`nSequence` values. The spent amounts may differ. The revealed body MUST match
-exactly one of the two forms below, with no extra bytes. Compare the original
-bytes without reordering, normalizing or executing them.
-
-**Single key.** Use the 42-byte body in “Single-key body” of ZIP 273.
-
-```
-28 <40-byte public key> ba
-```
-
-Here `28` pushes the public key directly and `ba` is `OP_CHECKPQSIG`.
-There MUST be exactly one argument, a nonempty signature.
-
-**Sorted multisig.** For $2 \leq n \leq 20$ and $1 \leq k \leq n$, use
-the following body.
-
-```
-28 <key_1> ba
-28 <key_2> bc
-...
-28 <key_n> bc
-<encoded k> 9c
-```
-
-There are exactly $n$ key pushes. The first is followed by `OP_CHECKPQSIG`
-and each of the remaining $n-1$ pushes by `OP_CHECKPQSIGADD` (`bc`).
-Each key is 40 bytes. Keys MUST be strictly increasing in lexicographic
-order on unsigned bytes. Duplicate keys are invalid. Encode $k$ from 1 to
-16 as the single opcode `OP_1` through `OP_16` (`51` through `60`).
-Encode 17 through 20 as `01` followed by the one-byte value (`11` through
-`14`). The last byte is `OP_NUMEQUAL` (`9c`).
-
-There MUST be exactly $n$ arguments, pushed in reverse key order, with the
-argument for the first key on top when evaluation begins. Exactly $k$
-arguments MUST be nonempty signatures. Every other argument MUST be the
-empty item, pushed by `OP_0` (`00`). Any subset of $k$ keys may sign.
-
-In both forms, all argument and body pushes in the first member's input
-script obey the shortest-encoding and size rules of ZIP 273. Each nonempty
-signature MUST verify for its corresponding key as specified below.
+`nSequence` values. The spent amounts may differ. Consensus imposes no
+additional template or key-ordering restriction on the revealed body beyond
+the rules of ZIP 273 and the signature-check requirement below.
 
 ### Spending and validation
 
@@ -263,20 +226,21 @@ requirement exactly when its entire group passes the following procedure.
    the combined transparent value pool delta. Count each amount separately.
 2. Check the variants and their encodings and derive the groups as specified
    in [Deriving the groups]. Require the common format, scheme, commitment
-   and sequence specified in [Eligible script bodies].
-3. Require the complete input script on the first member. Each subsequent
+   and sequence specified in [Group compatibility].
+3. Require a valid ZIP 273 input script on the first member. Each subsequent
    member MUST have a zero-length input script. This is the only exception
    to the minimum push count in “Input script”. Do not evaluate an empty
    script or substitute a script into the transaction serialization.
-4. Parse the first member's arguments and body under ZIP 273. Hash the body
-   using BLAKE2b-256 with personalization `ZcashIP273Script` and require
-   equality with every member's commitment. Check the exact template,
-   argument count and layout before signature verification.
+4. Parse the first member's arguments and body under “Input script” of
+   ZIP 273. Hash the body using BLAKE2b-256 with personalization
+   `ZcashIP273Script` and require equality with every member's commitment.
 5. Compute the [Group signature digest]. Use it as the message $M$ for all
    checks in the group. Pass the unchanged six-byte ASCII context `ZcashT`
    to Bonsai as in ZIP 273. Apply ZIP 273 evaluation to the first member's
-   script once, with the limits below. Every required signature check and
-   the final script evaluation MUST succeed.
+   script once, with the transaction's `lock_time`, the group's common
+   `nSequence` and the limits below. Evaluation MUST execute at least one
+   check with a nonempty signature, and every executed check with a nonempty
+   signature and the final script evaluation MUST succeed.
 6. Apply that result to all members. Reject the transaction if any check
    fails. A validator MUST NOT retry a failed group as individual inputs.
 
@@ -311,24 +275,34 @@ unchanged.
 
 # Rationale
 
-## One execution for two templates
+## One execution for identical commitments
 
-Each permitted body checks a fixed key or a fixed threshold over a fixed
-key list. All members supply the same arguments and message to that body.
-Neither form can branch, inspect an individual coin or select another path.
-Consequently evaluating the same authorization for each member would give
-the same result. The ordinary transaction lock-time and sequence checks
-still apply to every input.
+Under ZIP 273, a format 0 script cannot inspect the spent outpoint, coin
+amount, input position or transaction outputs. Aside from the arguments pushed
+by `scriptSig`, active opcodes read only the transaction's `lock_time` and the
+input's `nSequence` (through `OP_CHECKLOCKTIMEVERIFY`) and the signature
+digest $M$ (through the PQ checking opcodes). When all members share one
+commitment, one `scriptSig`, one `nSequence` and one group digest $M$,
+evaluating the script for each member would execute the exact same operations
+and checks. The ordinary transaction lock-time and per-input rules still apply
+to every input.
 
-Matching commitments alone would also admit signature-free scripts and
-conditional spending paths. Requiring one successful signature check would
-make eligibility depend on the executed path. Exact templates let a validator
-decide eligibility before execution. They exclude timelocks, hashlocks,
-recovery branches and other custom scripts while retaining individual spends.
-Limiting the initial rule to single keys would leave threshold wallets paying
-for repeated signatures. The sorted form gives cosigners one representation
-of a key set and bounds the number of positions they need to review. A later
-network upgrade can extend the eligible set.
+ZIP 273 consensus recognizes no script templates today; single-key and
+threshold forms are wallet conventions. Restricting variant 1 to fixed script
+templates would add template-parsing and key-ordering rules to consensus while
+excluding timelocks, recovery branches and threshold scripts that choose a
+different key order. Wallets and hardware signers can still restrict which
+policies they construct or sign (for example, supporting single-key policies
+first) without consensus enforcing a template list.
+
+Requiring at least one executed check with a nonempty signature prevents
+signature-free scripts (such as `OP_TRUE`, pure hashlocks, or an
+unauthenticated branch of a conditional script) from using variant 1 without
+binding the group to $M$. Checking that count reuses the counter already
+maintained for the ZIP 273 check budget. Any future network upgrade that adds
+an opcode or output format able to inspect per-coin state (such as a relative
+lock-time check over confirmation height or coin introspection) will need to
+define whether and how grouped inputs apply.
 
 ## Explicit and optional groups
 
@@ -356,8 +330,8 @@ signers and validators. Requiring grouping would prevent incremental adoption.
 
 A single-key script is 7,858 bytes and its length takes three bytes. A
 first member therefore occupies 7,905 bytes. Each additional member adds
-45 bytes. For ten eligible inputs with no legacy inputs, this saves 70,720
-bytes, or 89.5% of the encoded inputs.
+45 bytes. For ten single-key inputs at one address with no legacy inputs, this
+saves 70,720 bytes, or 89.5% of the encoded inputs.
 
 | Quantity | Individual | Grouped |
 |----------|-----------:|--------:|
@@ -418,7 +392,8 @@ a subsequent member through its first member while retaining one spent
 outpoint and amount per input.
 
 Wallets can keep their keys, addresses, derivation paths and recovery
-procedures. A wallet checks signer support before estimating fees and
+procedures, and may initially support grouping only for single-key policies.
+A wallet checks signer support before estimating fees and
 freezes the input order and group membership before signing. In a partially
 created Zcash transaction (PCZT), signers and combiners need to verify the
 covered coins, script policy, recipients, change, fee and group assignments.
@@ -460,8 +435,8 @@ The five inputs occupy 15,945 bytes, compared with 39,515 individually.
 
 ## Five inputs with a 2-of-3 policy
 
-Let the keys be $K_1 < K_2 < K_3$ in byte order. All five inputs reference
-position 0. Keys 1 and 3 sign the digest for positions 0 through 4.
+Let the keys be $K_1, K_2, K_3$. All five inputs reference position 0.
+Keys 1 and 3 sign the digest for positions 0 through 4.
 The 128-byte body and the complete script before its length prefix are
 
 ```
@@ -476,20 +451,23 @@ authorization record. The group needs two signatures instead of ten.
 
 ## Conformance cases
 
-* Accept sorted 1-of-2, 2-of-3 and 20-of-20 groups and both threshold
-  encodings at the 16 to 17 boundary. Cover different amounts, multiple
-  groups with the same commitment, individually authorized PQ inputs,
-  legacy inputs and shielded bundles. Verify that legacy inputs do not
-  shift PQ positions. Check the count transition at 252 and 253 members.
+* Accept single-key, `OP_CHECKPQSIGADD` threshold (including 1-of-2, 2-of-3,
+  20-of-20 and unsorted keys), `OP_CHECKLOCKTIMEVERIFY` timelocked and
+  conditional recovery scripts when evaluation executes at least one check
+  with a nonempty signature. Cover different amounts, multiple groups with
+  the same commitment, individually authorized PQ inputs, legacy inputs and
+  shielded bundles. Verify that legacy inputs do not shift PQ positions.
+  Check the count transition at 252 and 253 members.
 * Reject malformed lengths, unknown or inactive variants, singleton groups,
   invalid references, empty first scripts, nonempty subsequent scripts,
   duplicate outpoints, mismatched commitments or sequences and unsupported
   formats or schemes.
-* Reject unsorted or duplicate keys, more than 20 keys, invalid thresholds,
-  nonminimal pushes, missing or extra arguments, wrong signature positions
-  and failed checks. Reject grouping for otherwise valid custom bodies,
-  including signature-free scripts, timelocks, hashlocks and recovery paths.
-  Confirm that valid individual spends of those bodies remain valid.
+* Reject grouped spends whose execution performs zero checks with a nonempty
+  signature, including `OP_TRUE`, pure hashlocks, 0-of-$n$ scripts and
+  conditional scripts taking a signature-free branch, and confirm that valid
+  individual spends of those bodies remain valid. Reject nonminimal pushes,
+  failed signature checks, exceeded check budgets and other ZIP 273 script
+  violations.
 * Hold signatures fixed while changing membership, order, a spent coin,
   payment, expiry height or branch ID. Check the affected digests and
   rejection of invalid authorizations. Compare valid individual and grouped
@@ -502,11 +480,10 @@ authorization record. The group needs two signatures instead of ten.
 # Reference Implementation
 
 A reference implementation is pending. Common would encode authorization
-records, recognize eligible bodies, derive groups, construct digests and
-verify scripts. Zakura would resolve the spent coins, enforce activation,
-schedule one check per group or individual input and account for the results.
-Wallets would construct groups and coordinate signing. These implementation
-boundaries are illustrative.
+records, derive groups, construct digests and verify scripts. Zakura would
+resolve the spent coins, enforce activation, schedule one check per group or
+individual input and account for the results. Wallets would construct groups
+and coordinate signing. These implementation boundaries are illustrative.
 
 # References
 
