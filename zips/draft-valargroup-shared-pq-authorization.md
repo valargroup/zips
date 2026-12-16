@@ -221,15 +221,30 @@ for identifying group members, validating references and binding signatures
 to each group. Using the entire transparent input list makes membership
 implicit.
 
-In a Mainnet sample from heights 3,195,288 through 3,615,768, excluding
-sweeps of the former Zcash Community Grants (ZCG) funding address,
-whole-transaction sharing would have saved an estimated 36.3% of transparent
-signatures. Independent groups would have saved 46.9%. The simpler rule
-therefore retains about 77% of the estimated savings [^sample].
+The Mainnet sample from heights 3,195,288 through 3,615,768 includes 372
+sweeps of the former Zcash Community Grants (ZCG) funding address. Each
+spent 1,000 coins from that address and one coin from a second address.
+Independent groups could share authorization for the 1,000 coins. The
+extra input made the entire transaction ineligible for whole-transaction
+sharing.
 
-ZIP 2008 [^zip-2008] changed the ZCG funding address. ZIP 1018 [^zip-1018]
-ends that funding stream at NU8. The exclusion reflects the end of those
-recurring payments. These historical ECDSA spends measure address reuse
+The table estimates the percentage of transparent signatures each design
+would have saved. The last column divides the savings from whole-transaction
+sharing by the savings from independent groups [^sample].
+
+| Mainnet sample | Whole-transaction | Independent groups | Savings retained |
+|----------------|------------------:|-------------------:|-----------------:|
+| Including ZCG sweeps | 30.6% | 55.2% | 55.5% |
+| Excluding ZCG sweeps | 36.3% | 46.9% | 77.3% |
+
+ZIP 2008 [^zip-2008] changed the ZCG funding address. At NU8 activation,
+ZIP 1018 [^zip-1018] redirects ZCG's 8% share of the block subsidy to the
+Future Dev and Legal Defense Fund Lockbox. Consensus credits the lockbox balance
+directly without creating spendable coinbase outputs. Previously issued
+coins remain spendable, but the stream creates no new coins to consolidate.
+
+Excluding these recurring sweeps, whole-transaction sharing retains about
+77% of the estimated savings. Historical ECDSA spends measure address reuse
 and cannot predict future PQ transparent spending patterns.
 
 ## Exchange consolidation
@@ -414,11 +429,14 @@ Wallets would select the signing variant and coordinate signing.
 
 [^zip-1018]: [ZIP 1018. Future Dev and Legal Defense Fund Lockbox.](zip-1018.md)
 
-[^sample]: Excluding the 372 transactions spending coins from
-    `t3cFfPt1Bcvgez9ZbMBFWeZsskxTkPzGCow` leaves 4,036,866 transparent
-    signatures. The two designs save 1,463,478 and 1,894,417, respectively. For each
-    funding address with $m$ inputs and $s$ signatures in a transaction, retain
-    $\lfloor s/m \rfloor$ signatures. Apply this only to single-address
+[^sample]: The full sample contains 4,781,238 transparent signatures.
+    Excluding transactions spending coins from
+    `t3cFfPt1Bcvgez9ZbMBFWeZsskxTkPzGCow` leaves 4,036,866.
+    Whole-transaction sharing saves 1,463,478 in both samples. Independent
+    groups save 2,637,673 and 1,894,417, respectively. The ratios use
+    unrounded counts. For each funding address with $m$ inputs and $s$
+    signatures in a transaction, retain $\lfloor s/m \rfloor$ signatures.
+    Apply this only to single-address
     transactions for whole-transaction sharing. Address equality is a proxy
     for eligibility and does not establish a common sequence or spending path.
 
