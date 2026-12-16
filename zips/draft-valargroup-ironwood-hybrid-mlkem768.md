@@ -193,8 +193,10 @@ address.
 
 These claims rest on the hybrid spending key, which enters no Ironwood spend
 proof. Under the Recovery Protocol of ZIP 2005 [^zip-2005], keys from the
-derivation this ZIP uses are proven to derive from the spending key, so notes
-recovered that way also rest on that protocol's zero knowledge.
+derivation this ZIP uses are proven to derive from the spending key, and the
+spending key determines the KEM seed and `ovk_hybrid` of the whole account. Once
+any note of the account is recovered that way, all of the account's hybrid notes
+and sent outputs also rest on that protocol's zero knowledge.
 
 Against a chain observer today:
 
@@ -626,8 +628,9 @@ together by commitments whose security rests on discrete logarithms, and they
 are witnesses of every Ironwood spend proof. Deriving the post-quantum secrets
 from the spending key keeps them independent of both. The spending key never
 enters an Ironwood spend proof. Under ZIP 2005's Recovery Protocol it is a
-witness for keys from the derivation this ZIP uses [^zip-2005], so notes
-recovered that way also rest on that protocol's zero knowledge. Whether the
+witness for keys from the derivation this ZIP uses [^zip-2005], so once any
+note of the account is recovered that way, all of the account's hybrid notes and
+sent outputs also rest on that protocol's zero knowledge. Whether the
 proof system's zero knowledge is statistical, which would weaken the part of
 this argument about proof witnesses, is not something this ZIP establishes.
 Recovering the spending key from the KEM seed would need a preimage of BLAKE2b.
@@ -776,8 +779,8 @@ Kyber [^gmp22] [^mx23] and assumes, without showing it, that they hold for
 ML-KEM as specified in FIPS 203. FIPS 203 changed the Fujisaki-Okamoto step
 relative to Kyber: the shared key and the encryption randomness are derived as
 $(K, r) = G(m \,\|\, H(\mathsf{ek}))$, and the ciphertext is no longer hashed
-into the shared key. That step is exactly where the cited proofs may not carry
-over.
+into the shared key. These changes to the Fujisaki-Okamoto step are where the
+cited proofs may not carry over.
 
 ## Recovery is not proof of delivery
 

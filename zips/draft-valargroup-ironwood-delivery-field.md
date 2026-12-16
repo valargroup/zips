@@ -383,7 +383,7 @@ interprets neither delivery bytes nor note encryption, so a recipient can at
 most detect such a payment and decline to credit it ([Protection depends on each
 sender]). How it detects one is left to the wallet standard: the hybrid
 ML-KEM-768 draft derives hybrid addresses from a separate spending key
-[^hybrid-mlkem768], and [Open Issues] lists other methods. Payments to legacy
+[^hybrid-mlkem768], and [Open Issues] lists the methods. Payments to legacy
 recipients, and all Ironwood notes created before a wallet adopts a hybrid
 scheme, remain exposed to harvest-now-decrypt-later attacks ([What stays
 exposed]). Tags derived from a recipient's public key let anyone who knows that
