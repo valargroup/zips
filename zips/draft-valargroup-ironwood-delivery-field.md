@@ -171,8 +171,8 @@ it leaves exposed.
 
 This section states what a hybrid scheme carried in delivery entries can
 protect, against whom, and what this ZIP itself guarantees. It assumes a wallet
-standard that specifies such a scheme. Such a standard is specified separately
-from this ZIP.
+standard that specifies such a scheme. Such a standard would be specified
+separately from this ZIP.
 
 ## Adversaries
 
@@ -571,7 +571,7 @@ them. A full validator decodes every payload and therefore enforces them.
    2-byte little-endian integer for values from 253 to 65535. Any other encoding
    of the value, including any encoding with a leading byte of `0xFE` or `0xFF`,
    is invalid.
-4. `deliveryLen` MUST satisfy
+4. When present, `deliveryLen` MUST satisfy
    $1 \leq \mathtt{deliveryLen} \leq \mathsf{MAX\_DELIVERY\_LEN}$. A parser
    MUST reject the transaction if $\mathtt{deliveryLen} = 0$ or
    $\mathtt{deliveryLen} > 2048$ without reading `vDelivery`.
@@ -734,8 +734,9 @@ affect consensus.
   of the sender's outgoing viewing key recover the note. For a hybrid payment
   they do not suffice, because the note key also depends on the KEM shared
   secret. A wallet standard for a hybrid scheme SHOULD specify how a sender
-  recovers the notes it sent, for example by placing what it needs in
-  `outCiphertext` or in the entry, or state that it cannot.
+  recovers the notes it sent, for example by placing the note key in
+  `outCiphertext` in place of the ephemeral secret, or by placing an encrypted
+  value in the entry, or state that it cannot.
 * A wallet standard SHOULD NOT place a public type code or other cleartext
   identifier of the scheme in delivery bytes. The scheme SHOULD instead be
   identified by the recipient's address.
@@ -878,8 +879,9 @@ In ZIP 317, add Revision 4 after Revision 3 in 'Revisions'; add the contribution
 above, introduced by "As of Revision 4", after the Ironwood contribution of
 Revision 1 in 'Fee calculation'; add "Revision 4 applies from NU9." after the
 sentence on Revision 3 in 'Deployment'; and add "[Revision 4: NU9] Draft" to its
-`Status` field. If ZIP 231's memo contribution is enacted in the same network
-upgrade, both contributions belong to the same revision.
+`Status` field. Where ZIP 317 lists the transaction fields its calculation
+reads, add `deliveryLen`. If ZIP 231's memo contribution is enacted in the same
+network upgrade, both contributions belong to the same revision.
 
 # Rationale
 
@@ -1088,7 +1090,7 @@ because each bundle also carries a 2,720-byte proof base, an anchor, a binding
 signature and its map entries: 165 two-action transactions with 2,048-byte
 entries would need at least
 $165 \times (2 \times 5{,}206 + 2{,}720) = 2{,}166{,}780$ bytes, and one-action
-transactions reach the limit with much shorter entries. At the maximum entry
+transactions reach the limit with entries of under about 180 bytes. At the maximum entry
 size, the chain can grow by about 2.34 GB of delivery bytes per day, or about
 853 GB per year ($2{,}335{,}703{,}040 \times 365$ bytes), for nodes that keep
 the entries. The light-client figures exclude compact block headers, which ZIP
