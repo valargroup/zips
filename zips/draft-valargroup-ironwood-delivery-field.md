@@ -715,41 +715,38 @@ choice.
 ## Separate bundle type rather than a variant
 
 The delivery entries could instead form a new effecting-only bundle type, with
-no value pool delta and no authorizing data (❌ ✅ ❌ in the three map columns,
-like the Memos row in ZIP 248's table of potential future bundle types
-[^zip-0248]). Its effecting data would be `vDelivery`, with entry $i$ belonging
-to action $i$ of the transaction's Ironwood bundle. This ZIP specifies the
-variant; the bundle type is an open alternative.
+no value pool delta and no authorizing data, whose entry $i$ belongs to action
+$i$ of the transaction's Ironwood bundle. This ZIP does not take that approach.
 
-Benefits of a separate bundle type:
+ZIP 248 uses a bundle type to identify the protocol or value pool a bundle
+operates on, and a bundle variant to identify a version of that protocol that
+evolves it while affecting the same value pool [^zip-0248]. This ZIP changes
+what each Ironwood action carries, which is a new version of the Ironwood
+encoding, so it is a variant of the Ironwood bundle type.
 
-* ZIP 248 keys each map by `bundleType` alone, so such a bundle would compose
-  with any Ironwood variant: variant 0, a post-ZIP 231 variant, or later ones.
-  Independent changes to the Ironwood action encoding would not multiply
-  variants.
-* Ironwood signatures would keep committing to `bundleVariant = 0` (S.6), so
-  signing code would not change. Signatures would still commit to the delivery
-  bytes through the transaction identifier.
-* A wallet that does not understand the new type could still decode the Ironwood
-  actions and trial-decrypt them with ECDH, because the Ironwood bundle itself
-  would be variant 0. Under this ZIP, such a wallet reads the Ironwood payload
-  as opaque bytes, since ZIP 248's parser rules do not decode payloads of an
-  unrecognized variant.
+A separate bundle type would fit poorly:
 
-Costs and open questions:
+* Each entry has meaning only beside one Ironwood action. A separate bundle would
+  split each action's data across two bundles, linked by position.
+* It would need a rule spanning two bundles: the number of entries equals the
+  number of Ironwood actions, and an Ironwood bundle is present whenever the
+  delivery bundle is. ZIP 248 otherwise validates bundles largely on their own.
+  ZIP 231's Memos bundle, the closest precedent, has no such rule, because memos
+  are located by a key in the note plaintext rather than by position.
+* The Ironwood effects digest would no longer cover all of its actions' data,
+  and signers or PCZT tooling reviewing the Ironwood bundle would need to read a
+  second bundle to see each action's entry.
+* Extending the field to another pool would need another bundle type, or a pool
+  selector inside this one.
 
-* A cross-bundle rule would tie the number of entries to the Ironwood action
-  count and require an Ironwood bundle whenever the delivery bundle is present.
-  ZIP 248 bundles are otherwise validated mostly independently.
-* A wallet that does not recognize the new type would, under ZIP 248, alert the
-  user that the transaction contains components it does not understand, and
-  would need a supplied digest for that bundle to compute the transaction
-  identifier, as it would for an unknown variant.
-* The anonymity set split would not change: the presence of the extra bundle is
-  as public as a variant number, and the transaction would still be v7.
-* Entries would be ordered by bundle type after the Ironwood bundle and hashed as
-  a separate T.3 entry. The light-client consequences would match this ZIP's
-  separate leaf.
+Its main benefit would be composition: because each map is keyed by
+`bundleType` alone, the field could accompany any Ironwood variant, so
+independent changes to the Ironwood action encoding would not need combined
+variants. A wallet that does not recognize the new type could also still decode
+variant 0 Ironwood actions. Both benefits are small once ZIP 231's Ironwood
+encoding is deployed, since ZIP 231 changes the action encoding itself
+([Relationship to other proposals]). The anonymity set split and the
+light-client consequences would be the same as for the variant.
 
 ## Rationale for the digest shape
 
@@ -942,11 +939,14 @@ unchanged pending measurement.
   future bundle types lists it provisionally as variant 1. ZIP 248 allows one
   variant per bundle type in a transaction, so a transaction cannot use both ZIP
   231's Ironwood encoding and this ZIP's delivery field unless a combined variant
-  is defined. Each independent change to the Ironwood action encoding can double
-  the number of variants. If both are deployed together, the delivery field could
-  be defined as part of the post-ZIP 231 encoding instead, or carried by a
-  separate bundle type as discussed in
-  [Separate bundle type rather than a variant].
+  is defined. Independent changes to the Ironwood action encoding that remain
+  separately selectable can double the number of variants; a single cumulative
+  variant per network upgrade avoids that. If both are deployed in the same
+  network upgrade, the delivery field could be defined as part of the post-ZIP
+  231 encoding, as one combined Ironwood variant in which every action carries
+  an entry. Every wallet using that variant would then carry the field, so its
+  use would no longer divide the variant's users, at the cost of tying the two
+  proposals' schedules together.
 * **ZIP 2004.** ZIP 2004 [^zip-2004] removes consensus dependence on note
   encryption for coinbase outputs. This ZIP follows the same principle for the
   new field.
@@ -1126,8 +1126,6 @@ activation.
 * Whether to require equal entry lengths within a bundle, restrict lengths to an
   allowed set, or forbid zero length
   ([Consensus options that reduce fingerprinting]).
-* A separate effecting-only bundle type instead of a variant
-  ([Separate bundle type rather than a variant]).
 * Whether wallet standards should use v7 and this variant for every Ironwood
   transaction, departing from ZIP 248's oldest-format recommendation
   ([Transaction version as a distinguisher]).
@@ -1168,7 +1166,9 @@ activation.
   ([Public data on chain]).
 * Fees for delivery bytes: unchanged, per byte, or per chunk ([Fees]).
 * Block size, bandwidth and storage growth ([Sizes and resource growth]).
-* The variant number, and whether a combined variant with ZIP 231 is needed
+* The variant number, and whether the delivery field should be a standalone
+  Ironwood variant or part of one combined variant with ZIP 231's Ironwood
+  encoding if both are deployed in the same network upgrade
   ([Relationship to other proposals]).
 * Whether the scheme of the full post-quantum privacy draft should be carried in
   this field ([Relationship to other proposals]).
