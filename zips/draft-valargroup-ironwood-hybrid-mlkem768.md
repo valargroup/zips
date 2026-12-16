@@ -215,13 +215,13 @@ The scheme changes note encryption only. The following stay exposed.
 * *ECDH-only payments to a hybrid receiver*, whether made by a careless or
   hostile sender, or from a coinbase transaction, which cannot carry the
   delivery bundle. A future discrete-logarithm adversary that knows the address
-  computes its incoming viewing key and reads them. A coinbase output also
-  publishes the address it pays, because anyone can decrypt a shielded coinbase
-  output [^zip-0213]; mining to a hybrid receiver therefore gives such an
-  adversary that scope's incoming viewing key without any other disclosure, and
-  every refused note of that scope becomes readable. Hybrid notes stay
-  protected. Refusing such a note
-  ([Receiving]) does not hide it. Because hybrid receivers come from a separate
+  computes its incoming viewing key and reads them. Refusing such a note
+  ([Receiving]) does not hide it. A coinbase output also publishes the address
+  it pays, because anyone can decrypt a shielded coinbase output [^zip-0213];
+  mining to a hybrid receiver therefore gives such an adversary that scope's
+  incoming viewing key without any other disclosure, and every refused note of
+  that scope becomes readable. Hybrid notes stay protected. Because hybrid
+  receivers come from a separate
   key tree, knowing a hybrid address does not expose ECDH-only payments to the
   account's ordinary addresses, and the reverse also holds.
 * *What the account sends to ECDH-only receivers.* The note is encrypted to the
@@ -779,9 +779,10 @@ re-encrypting a note under this scheme with a different `ss`. A fresh
 encapsulation for each output ties `ss` to its entry, and drawing a fresh note
 for each build keeps `native_key` and `ock` unique per output. For this
 scheme the case cannot arise: for a given encapsulation key, a ciphertext
-determines its shared secret, so a different shared secret comes with a
-different ciphertext, and so with a different entry hash and a different
-`ock'`.
+determines its shared secret, and a ciphertext made for one encapsulation key
+equals one made for another only with negligible probability. A different
+shared secret therefore comes with a different ciphertext, and so with a
+different entry hash and a different `ock'`.
 
 Each key is used once: `native_key` and `ock` are unique to the output because
 its ephemeral secret key is fresh, so `K` and `ock'` are too, even if two
@@ -976,8 +977,9 @@ These inputs exercise the hash structure only; a real entry is 1,088 bytes long.
 * Whether to bind `encCiphertext`, or its authentication tag, into `ock'`. That
   would make `ock'` unique per note key and remove the rule that the same note,
   entry and context must not be encrypted twice with different shared secrets,
-  which nobody can check. It has not been analysed
-  ([Outgoing cipher key and the fixed nonce]).
+  which nobody can check. Under this ZIP the case cannot arise, so the question
+  matters for other schemes that use the same key derivation. It has not been
+  analysed ([Outgoing cipher key and the fixed nonce]).
 * The relation of this ZIP to the full post-quantum privacy draft [^full-pq],
   and the migration path for hybrid funds if that draft or a successor is
   adopted.

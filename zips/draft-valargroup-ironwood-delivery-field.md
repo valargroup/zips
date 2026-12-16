@@ -390,7 +390,8 @@ are equally likely. We computed this exactly from the two binomial
 distributions, choosing the threshold that maximizes the success rate.
 
 The argument applies to any scheme that rounds values modulo a $q$ that is not
-a power of two, and a wallet standard needs to check the distribution of its
+divisible by $2^d$, where $d$ is the number of bits kept, and a wallet standard
+needs to check the distribution of its
 own ciphertexts before using random filler. Encodings that map KEM ciphertexts
 to uniform strings may avoid the issue. Xiphos builds on Kopis, a derivative of
 Saber [^xiphos], whose rings R10 and R13 have the power-of-two moduli $2^{10}$
@@ -1012,9 +1013,12 @@ Ironwood encoding is deployed, since ZIP 231 changes the action encoding itself
 ([Relationship to other proposals]). Until wallets upgrade, the cost of the
 variant is the one [Deployment] describes: wallets and light-client servers that
 have not implemented it do not see even ECDH-only payments in its bundles. A
-further cost of the variant is that every spend authorization signature and
-binding signature in the bundle commits to $\mathsf{IronwoodDeliveryVariant}$
-([Binding of delivery bytes]), so every signer needs new code to sign for it.
+further cost is that every spend authorization signature and binding signature
+in the bundle commits to $\mathsf{IronwoodDeliveryVariant}$
+([Binding of delivery bytes]), so every signer needs new code to sign for it. A
+separate bundle type would share this cost unless signers could treat its digest
+as opaque, because signatures commit to the delivery bytes through the
+transaction identifier under either design.
 The anonymity set split and the light-client consequences would be the same as
 for the variant.
 
