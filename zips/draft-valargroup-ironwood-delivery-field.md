@@ -1376,7 +1376,24 @@ are in the byte order BLAKE2b outputs them.
 * `deliveryLen` = 1,088, one entry of 1,088 bytes of `01` and one of 1,088 bytes of `02`:
   * `ironwood_delivery_digest` = `5b7ce30209d3db918e8caa262edfcf80ead3c5bc5790017663f34d6aded9c9b1`
 
-Vectors for whole transactions that carry this variant are to be added.
+## Whole-transaction vectors
+
+Four v7 transactions carry this variant, each with two Ironwood actions, under
+the placeholder consensus branch ID `0x3d9f4c21`. Vectors 1 and 4 also carry
+transparent, Sapling and Orchard bundles; vectors 2 and 3 carry a transparent
+bundle. Digests are hexadecimal, in the byte order BLAKE2b outputs them.
+
+| | `deliveryLen` | `ironwood_delivery_digest` | Ironwood effects digest | Transaction ID digest |
+|---|---|---|---|---|
+| 1 | 2,048 | `27ebb3ef7c5882cfc56dfaefa599ee27642ecf7a758f1d2d76304bfe91464485` | `56e97af427b77764103f2255dbc726af5a4c91b95e8277b3bbe50c71945102f1` | `c4f39e8a1fb0926573f382e9e91641b2d678c4bf6c6298da64ae19efba987e36` |
+| 2 | 1 | `af6a77af2eda61c87c6651f6bd4ef8598892ae1e0de4df0794fab61cd26adbd3` | `d0daff304d855553f8ebbbcf64502538cb764439c7e5e8a05e96d8212fb9b1f0` | `b6a1f0cc578b8615a43205527fa666f2eed111d856ea25e57e5c8536da07dd5b` |
+| 3 | 253 | `f27e8932fd8d6dc085abbe6c076cfe6ffa5ad452a9720eb3ee5ead1787269790` | `349d764118b06839deb4acbea33805f007c157b5778fcfb76e86008abe1f607e` | `74288e8a3de876b52b96e6479083b7d542179ebc399f8f5f76f28311084d0f01` |
+| 4 | 1,088 | `5d96ae9f301e3604af4b56f97eeb68524ab59107dfac1f441e233d69992d56fe` | `3232bfc2182cfa7e03d6d6ffb42fe4db40a4ca76d3bad22677bd0c383a08e90b` | `13e431f3049f5a64071c9ad566c5c512ff3e512468637d8f2671ea0c3e9b5be0` |
+
+The transactions are between 9,874 and 25,491 bytes long and are not reproduced
+here. These vectors exercise encoding and digests only: their proofs and
+signatures do not verify. They will change when the variant number and the
+consensus branch ID are assigned.
 
 # Open Issues
 
