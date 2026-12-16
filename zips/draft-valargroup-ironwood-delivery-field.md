@@ -856,6 +856,31 @@ delivery bytes in a block are bounded by $330 \times 2{,}051 = 676{,}830$ bytes.
 This ZIP adds no separate limit on delivery bytes per transaction or per bundle;
 whether one is needed is open.
 
+The bound does not cover every candidate scheme. HQC, the code-based KEM that
+NIST selected for standardization in 2025 [^nist-ir-8545], has a 4,433-byte
+ciphertext at its lowest security level [^hqc]. Moving to such a scheme would
+need a new variant and a network upgrade, so the agility this ZIP argues for
+extends only to lattice-based KEMs of the sizes in [Sizes and resource growth].
+
+Smaller bounds trade that agility for a lower worst case. Under the ZIP 218
+action limits:
+
+| $\mathsf{MAX\_DELIVERY\_LEN}$ | Largest content it holds | Delivery bytes per block, worst case | Added delivery bytes per day, worst case |
+|------:|------------------------------------------|--------:|----------------------------:|
+| 1,120 | An ML-KEM-768 or Xiphos-768 ciphertext and a 32-byte tag | 370,590 | about 1.281 GB (45% less) |
+| 1,600 | An ML-KEM-1024 ciphertext and a 32-byte tag | 528,990 | about 1.828 GB (22% less) |
+| 2,048 | An ML-KEM-1024 ciphertext and 480 further bytes | 676,830 | about 2.339 GB |
+
+Most of the space above the length that wallets use is idle. This ZIP
+recommends that wallets agree on one length
+([Bounded variable length versus a fixed length]), which is 1,088 bytes for
+ML-KEM-768. Until a wallet standard moves to a larger scheme, the bytes between
+that length and the bound buy only the option of a later migration, while any
+sender can fill them at no extra fee ([Fees]).
+
+The value 2,048 has no meaning in the encoding: every length from 253 to 65,535
+takes the same 3-byte `compactSize` prefix.
+
 ## Rationale for excluding coinbase transactions
 
 ZIP 213 requires that shielded coinbase outputs can be decrypted with the
@@ -1135,7 +1160,8 @@ activation.
 * Whether the ZIP Editors prefer a distinct personalization for the effects
   digest of this variant ([Rationale for the digest shape]).
 * Resource analysis for $\mathsf{MAX\_DELIVERY\_LEN} = 2048$, including whether
-  a per-bundle or per-transaction limit is needed ([Choice of the length bound]).
+  a smaller bound such as 1,120 or 1,600 suffices, and whether a per-bundle or
+  per-transaction limit is needed ([Choice of the length bound]).
 * Recipient scanning cost at the ZIP 218 limits, and decapsulation benchmarks on
   desktop and mobile devices ([Recipient scanning cost]).
 * Arbitrary public data on chain and the associated content and spam concerns
@@ -1197,6 +1223,10 @@ activation.
 [^zip-2009]: [ZIP 2009: Reduce Marginal Fee to 1000 Zatoshis and Raise the Weight Ratio Cap to 10](zip-2009.md)
 
 [^fips-203]: [NIST FIPS 203: Module-Lattice-Based Key-Encapsulation Mechanism Standard. August 2024.](https://doi.org/10.6028/NIST.FIPS.203)
+
+[^nist-ir-8545]: [NIST IR 8545: Status Report on the Fourth Round of the NIST Post-Quantum Cryptography Standardization Process. March 2025.](https://doi.org/10.6028/NIST.IR.8545)
+
+[^hqc]: [HQC: Hamming Quasi-Cyclic. Sizes table, parameter set HQC-1.](https://pqc-hqc.org/)
 
 [^full-pq]: [Draft ZIP: Full Post-Quantum Privacy. Jack Grigg. Branch draft-str4d-full-pq-privacy of zcash/zips.](https://github.com/zcash/zips/blob/draft-str4d-full-pq-privacy/zips/draft-str4d-full-pq-privacy.md)
 
