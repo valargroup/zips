@@ -167,11 +167,12 @@ address.
   with the ML-KEM-768 shared secret `ss` ([Note encryption]). Recovering `ss`
   from the entry needs the recipient's decapsulation key, or a break of
   ML-KEM-768. The decapsulation key is generated from the KEM seed, a hash of
-  the hybrid spending key, which an address does not reveal. Recovering the
-  note from `K` without `ss` needs a preimage of BLAKE2b.
-* The adversary cannot tell which actions pay an address it knows, from the
-  standard fields of the action, for the reasons in the delivery ZIP
-  [^delivery-protects]: `cv`, `cmx` and `ephemeralKey` offer no test without the
+  the hybrid spending key, which an address does not reveal. Without `ss`, `K`
+  is unpredictable if BLAKE2b behaves as a pseudorandom function of its secret
+  input.
+* The adversary cannot tell which actions pay an address it knows from the
+  standard fields of the action, for the reasons the delivery ZIP gives
+  [^delivery-protects]. `cv`, `cmx` and `ephemeralKey` offer no test without the
   note plaintext, and the 52-byte prefix of `encCiphertext` that compact trial
   decryption reads is encrypted under `K` like the rest. Basis: the same as the
   previous item for `K`, and the hiding properties stated there for the other
@@ -182,13 +183,18 @@ address.
   Anonymity results exist for Kyber, from which ML-KEM was derived [^gmp22]
   [^mx23]. That they carry over to ML-KEM exactly as FIPS 203 specifies is an
   assumption of this ZIP, not something it shows.
-* What the account sends stays confidential to anyone without its hybrid
+* The outgoing path reveals what the account sent only to holders of its hybrid
   outgoing viewing key: `outCiphertext` is encrypted under a key derived from
   `ovk_hybrid` ([Note encryption]), a hash of the hybrid spending key, which an
-  address does not reveal. This holds for every output of a bundle the account
-  builds under this ZIP, including outputs to ECDH-only receivers, whose
-  `outCiphertext` would otherwise be encrypted under an outgoing viewing key
-  derived from the full viewing key.
+  address does not reveal. This closes the outgoing path for every payment and
+  change output of a bundle the account builds under this ZIP. The contents of
+  its outputs to ECDH-only receivers stay exposed through the recipient's key
+  ([What stays exposed]).
+
+These claims rest on the hybrid spending key, which enters no Ironwood spend
+proof. Under the Recovery Protocol of ZIP 2005 [^zip-2005], keys from the
+derivation this ZIP uses are proven to derive from the spending key, so notes
+recovered that way also rest on that protocol's zero knowledge.
 
 Against a chain observer today:
 
@@ -237,7 +243,7 @@ The scheme changes note encryption only. The following stay exposed.
 | Hybrid viewing key | Yes | Yes | Yes | No |
 | Hybrid full viewing key alone | No | Yes | No | No |
 | Hybrid incoming viewing key alone | No | Yes, of its scope | No | No |
-| Hybrid outgoing viewing key alone | No | No | Yes | No |
+| Hybrid outgoing viewing key alone | No | No | Yes, payments and change | No |
 | Ordinary keys of the account | No | No | No | No (of hybrid notes) |
 
 A holder of only the hybrid full viewing key can derive the account's hybrid
@@ -250,6 +256,12 @@ detect hybrid payments at all. This matters because a future
 discrete-logarithm adversary can compute the incoming viewing key from any
 address it knows: the capabilities of that key are the ones such an adversary
 gains.
+
+The hybrid outgoing viewing key covers both payments and change, whereas Orchard
+keeps change under a separate internal outgoing viewing key. Nothing is lost
+while the key is exported only inside the hybrid viewing key, whose internal
+incoming viewing key already reveals change. A standalone export of the hybrid
+outgoing viewing key would need a separate key for change ([Open Issues]).
 
 # Privacy Implications
 
@@ -348,8 +360,12 @@ separate registered tree. A wallet MUST NOT derive addresses for ordinary
 The hybrid full viewing key `(ak, nk, rivk)`, its external and internal scopes,
 their incoming viewing keys and their diversified addresses are derived from
 `sk_hybrid` as for any Orchard spending key [^protocol-orchardkeycomponents]
-[^zip-0032]. Every address of the hybrid full viewing key, of either scope, is
-an address of a hybrid receiver.
+[^zip-0032], and MUST be derived with $\mathsf{use\_qsk} = \mathsf{false}$:
+`ak`, `nk` and `rivk` all come directly from `sk_hybrid`, as in versions of the
+protocol specification before 2026.8.0. With $\mathsf{use\_qsk} =
+\mathsf{true}$, `rivk`, and with it every address, would differ ([Hybrid full
+viewing key and address vectors]). Every address of the hybrid full viewing
+key, of either scope, is an address of a hybrid receiver.
 
 ### KEM key pair
 
@@ -439,8 +455,10 @@ A hybrid note is encrypted as follows.
   encryption makes it without an outgoing viewing key.
 
 Every other output of the bundle is encrypted as ordinary Ironwood note
-encryption encrypts it, with `ovk_hybrid` as its outgoing viewing key if the
-sender has one.
+encryption encrypts it. A payment output to an ECDH-only receiver uses
+`ovk_hybrid` as its outgoing viewing key if the sender has one. A non-payment
+output has no outgoing viewing key, so its `outCiphertext` is random, as
+ordinary note encryption makes it.
 
 ## Sending
 
@@ -473,8 +491,9 @@ The following rules apply to a sender.
   ciphertext: not random bytes, and no type code, cleartext marker or other
   data.
 * A sender SHOULD use `ovk_hybrid` of the account it spends from as the outgoing
-  viewing key of every output of the bundle, so that it can recover them
-  ([Sender recovery]).
+  viewing key of every payment output of the bundle, change included, so that
+  it can recover them ([Sender recovery]). Non-payment outputs have no outgoing
+  viewing key ([Note encryption]).
 * A sender SHOULD pay its change as a hybrid note to its own internal hybrid
   receiver, so that the change is protected like the payments it receives.
 * A sender MUST NOT encrypt the same note, with the same entry and context,
@@ -533,9 +552,9 @@ The following rules apply to a recipient.
   notes, and SHOULD let the user sweep it, that is, spend it with the hybrid
   spending key, for example to a hybrid receiver of the same account. The note
   is valid and the hybrid spending key can spend it.
-* A wallet MUST NOT give the hybrid incoming or full viewing key to a scanner
-  that does not implement this section, because such a scanner would credit
-  refused notes.
+* A wallet MUST NOT give the hybrid viewing key, or the hybrid full or
+  incoming viewing key it contains, to a scanner that does not implement this
+  section, because such a scanner would credit refused notes.
 * A wallet SHOULD implement ML-KEM decapsulation so that its timing does not
   depend on the decapsulation key or the ciphertext. Its observable behaviour,
   such as fetches, queries and their timing, SHOULD NOT depend on whether hybrid
@@ -559,6 +578,13 @@ Recovery of a hybrid note reads `K` from `outCiphertext` and does not show that
 the recipient can derive the same `K`. A wallet MUST NOT present the recovery of
 a hybrid note as proof that the recipient can decrypt it.
 
+## Changes to ZIP 32
+
+When this ZIP is assigned a number, that number replaces `HybridZipNumber`, and
+the table of registered subtrees in ZIP 32 [^zip-0032-subtrees] gains a row for
+it, with $\mathsf{ContextString}$ = `HybridKeyContext` and the use "Hybrid
+ML-KEM-768 note delivery keys for the Ironwood pool".
+
 ## Limitations
 
 * *Light clients.* Compact trial decryption uses the native note key, and
@@ -572,9 +598,10 @@ a hybrid note as proof that the recipient can decrypt it.
   string, derives. Restoring the seed in any other wallet shows none of them,
   and no existing account export, such as a unified full viewing key, includes
   them.
-* *Other pools.* A payment to the address of a hybrid receiver in the Orchard
-  pool is neither credited nor refused, because the scan of [Receiving] covers
-  only Ironwood actions.
+* *Other pools.* The scan of [Receiving] covers only Ironwood actions. Since
+  ZIP 2006, no value enters the Orchard pool and every Orchard-pool action sends
+  its output to the expanded receiver of the note it spends [^zip-2006], so a
+  third party cannot pay the address of a hybrid receiver there.
 * *Hybrid notes to ordinary addresses.* A hybrid note sent to an ordinary
   address of the account, for example by a sender that pairs that address with
   the account's encapsulation key, is lost in practice: the scan of [Receiving]
@@ -582,17 +609,28 @@ a hybrid note as proof that the recipient can decrypt it.
   secret.
 * *Signers that do not build the bundle.* No support for partially created
   transactions (PCZTs), hardware wallets or multi-party signing is specified.
-  The PCZT format has no field for delivery entries [^delivery].
+  The PCZT format has no field for delivery entries [^delivery]. A signer that
+  did not build the bundle cannot check the entries, as the delivery ZIP's
+  guidance asks a wallet standard to state [^delivery-guidance]: checking that
+  an entry encapsulates to a receiver's key would need the encapsulation
+  randomness, which this ZIP does not pass to signers, and a throwaway
+  ciphertext cannot be checked at all.
 
 # Rationale
 
 ## KEM seed from the spending key
 
-`ak`, `nk` and `rivk` are witnesses of every Ironwood spend proof. A KEM key
-derived from them would keep hybrid notes confidential only as long as the proof
-system's zero knowledge holds against the future adversary, in addition to
-ML-KEM-768. The spending key never enters a proof. Deriving the KEM seed from it
-keeps confidentiality resting on ML-KEM-768 and on BLAKE2b preimage resistance.
+The full viewing key is what wallets export and share: with viewing-only
+wallets, auditors and services. Its parts `ak`, `nk` and `rivk` are bound
+together by commitments whose security rests on discrete logarithms, and they
+are witnesses of every Ironwood spend proof. Deriving the post-quantum secrets
+from the spending key keeps them independent of both. The spending key never
+enters an Ironwood spend proof. Under ZIP 2005's Recovery Protocol it is a
+witness for keys from the derivation this ZIP uses [^zip-2005], so notes
+recovered that way also rest on that protocol's zero knowledge. Whether the
+proof system's zero knowledge is statistical, which would weaken the part of
+this argument about proof witnesses, is not something this ZIP establishes.
+Recovering the spending key from the KEM seed would need a preimage of BLAKE2b.
 
 The cost is that the full viewing key alone no longer finds or reads hybrid
 notes, and a viewing-only wallet needs the 192-byte hybrid viewing key. The full
@@ -604,10 +642,11 @@ in [Open Issues].
 
 The ordinary outgoing viewing key is derived from `rivk`, `ak` and `nk`, and
 `ock'` needs only the outgoing viewing key and public data. If `ovk_hybrid` were
-the ordinary outgoing viewing key, what an account sends would stay confidential
-only as long as the proof system's zero knowledge held, even though what it
-receives would not depend on it. Deriving `ovk_hybrid` from the spending key
-puts both on the same footing: ML-KEM-768 and hash preimages. Using it for every
+the ordinary outgoing viewing key, what an account sends would be readable by
+anyone holding the full viewing key it exports and shares, and would depend on
+the same parts that enter every spend proof, even though what it receives would
+not. Deriving `ovk_hybrid` from the spending key puts both on the same footing,
+for the reasons in [KEM seed from the spending key]. Using it for every payment
 output of the bundle, including ECDH-only outputs and change, means that the
 holder of the full viewing key cannot recover any of them either.
 
@@ -734,7 +773,11 @@ That entries do not link to their recipients, and that throwaway ciphertexts
 look like payments, both rest on ML-KEM-768 ciphertexts not revealing the
 encapsulation key they were made for. This ZIP cites anonymity results for
 Kyber [^gmp22] [^mx23] and assumes, without showing it, that they hold for
-ML-KEM as specified in FIPS 203.
+ML-KEM as specified in FIPS 203. FIPS 203 changed the Fujisaki-Okamoto step
+relative to Kyber: the shared key and the encryption randomness are derived as
+$(K, r) = G(m \,\|\, H(\mathsf{ek}))$, and the ciphertext is no longer hashed
+into the shared key. That step is exactly where the cited proofs may not carry
+over.
 
 ## Recovery is not proof of delivery
 
@@ -768,9 +811,9 @@ that can read the wallet's memory later; [Keys] asks wallets to clear them.
 
 # Test Vectors
 
-All values are hexadecimal, in the byte order BLAKE2b outputs them. The values
-in this section are computed from the definitions in this ZIP using BLAKE2b
-alone; none of them needs an implementation of ML-KEM.
+All values are hexadecimal, in the byte order BLAKE2b outputs them, or in the
+raw encodings of the protocol specification. None of them needs an
+implementation of ML-KEM.
 
 ## Hybrid spending key vectors
 
@@ -780,6 +823,20 @@ With the seed `[01]×32`, `HybridKeyContext` and `HybridZipNumber` = 65535:
   `501e91d17db00d17b140177d70873f60e83b46d72480fc53d22ed3514bd8ae4f`
 * coin type 133, account 2: `sk_hybrid` =
   `1b3366901025c55c97af2d3b2b5b0d5be538ef1341c09c66364477a6a24f70e1`
+
+## Hybrid full viewing key and address vectors
+
+For the `sk_hybrid` of seed `[01]×32`, coin type 1, account 0, given above, with
+$\mathsf{use\_qsk} = \mathsf{false}$:
+
+* hybrid full viewing key `ak ‖ nk ‖ rivk` =
+  `f58f1b0e3011f93d66e5876cc4b4d17dad8fb84513e67b9d278878dc83a19735`
+  `a9f5042bcb8f4050e14f9d2323e47025a8d8cd39de60bbc86a827d7e2a44082c`
+  `94650c2b52918a847286d22ac3852a4bcc1dd804f3c177b394aaa7671af8590b`
+* raw external-scope address at diversifier index 0 =
+  `906537a46daa8de3266bb3e214d5b22d72b438d2be8c535f0a0fbce53b7b7fdc466ba624773012e2cb741d`
+* raw internal-scope address at diversifier index 0, the change receiver's
+  address = `99d56c3bd6eeae08c350bca3807692f273597b9b66d114f6379d2691f73a22ec31d39e42444741bf611ca2`
 
 ## KEM seed and outgoing viewing key vectors
 
@@ -818,7 +875,14 @@ These inputs exercise the hash structure only; a real entry is 1,088 bytes long.
   spending keys, and the context string `HybridKeyContext`. Changing either
   changes every hybrid key and receiver.
 * The personalization strings and `HybridContext` are placeholders until this
-  ZIP is accepted.
+  ZIP is accepted. The context string `HybridKeyContext` and the
+  personalizations `"ZakuraIwHybKemSd"` and `"ZakuraIwHybOvk__"` name a project
+  while the other three begin with "Zcash"; all of them should become neutral
+  names when the final values are fixed, which changes every test vector.
+* Whether hybrid keys should use the $\mathsf{use\_qsk} = \mathsf{true}$
+  derivation of Orchard key components instead, which changes `rivk` and every
+  hybrid address, and what that changes for the recovery of hybrid notes under
+  ZIP 2005 [^zip-2005].
 * A user-facing encoding of hybrid receivers, with a checksum, for example as a
   receiver type of a unified address [^zip-0316] with its own typecode, and a
   user-facing encoding of the hybrid viewing key. The raw encodings of this ZIP
@@ -828,16 +892,18 @@ These inputs exercise the hash structure only; a real entry is 1,088 bytes long.
   diversifiable KEM such as Xiphos [^xiphos] once its security is established.
 * Whether to derive the KEM seed and the outgoing viewing key from the full
   viewing key instead, as the full post-quantum privacy draft does for its KEM
-  key [^full-pq]: that keeps viewing keys as they are, at the cost that
-  confidentiality would also rest on the proof system's zero knowledge
-  ([KEM seed from the spending key]).
+  key [^full-pq]: that keeps viewing keys as they are, at the cost that the
+  post-quantum secrets would follow the full viewing key wherever it is shared,
+  and would depend on the parts that enter every spend proof ([KEM seed from
+  the spending key]).
+* A standalone export of the hybrid outgoing viewing key, which would need a
+  separate key for change, as Orchard has an internal outgoing viewing key
+  ([Capabilities of each key]).
 * Light clients: how they obtain the entries they need without revealing which
   actions interest them [^delivery-light].
 * Hardware wallets and multi-party signing, which need PCZT support for
   delivery entries and a way for a signer that did not build the bundle to check
   them.
-* Payments to the address of a hybrid receiver in the Orchard pool, which are
-  neither credited nor refused ([Limitations]).
 * Whether a wallet should sweep refused notes automatically, and to which
   receiver.
 * The relation of this ZIP to the full post-quantum privacy draft [^full-pq],
@@ -884,6 +950,8 @@ These inputs exercise the hash structure only; a real entry is 1,088 bytes long.
 
 [^zip-0032-registered]: [ZIP 32: Shielded Hierarchical Deterministic Wallets. Section 'Specification: Registered key derivation'.](zip-0032.rst#specification-registered-key-derivation)
 
+[^zip-0032-subtrees]: [ZIP 32: Shielded Hierarchical Deterministic Wallets. Section 'Registered subtrees'.](zip-0032.rst#registered-subtrees)
+
 [^zip-0229]: [ZIP 229: Version 6 Transaction Format](zip-0229.md)
 
 [^zip-0229-keys]: [ZIP 229: Version 6 Transaction Format. Section 'Motivation'.](zip-0229.md#motivation)
@@ -902,7 +970,7 @@ These inputs exercise the hash structure only; a real entry is 1,088 bytes long.
 
 [^gmp22]: [Paul Grubbs, Varun Maram and Kenneth G. Paterson. "Anonymous, Robust Post-Quantum Public Key Encryption". EUROCRYPT 2022.](https://eprint.iacr.org/2021/708)
 
-[^mx23]: [Varun Maram and Keita Xagawa. "Post-Quantum Anonymity of Kyber".](https://eprint.iacr.org/2022/1696)
+[^mx23]: [Varun Maram and Keita Xagawa. "Post-Quantum Anonymity of Kyber". PKC 2023.](https://eprint.iacr.org/2022/1696)
 
 [^full-pq]: [Draft ZIP: Full Post-Quantum Privacy. Jack Grigg. Branch draft-str4d-full-pq-privacy of zcash/zips.](https://github.com/zcash/zips/blob/draft-str4d-full-pq-privacy/zips/draft-str4d-full-pq-privacy.md)
 
