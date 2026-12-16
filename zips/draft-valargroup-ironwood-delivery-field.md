@@ -159,10 +159,10 @@ encryption that remains, the decryptability of shielded coinbase outputs
 
 This ZIP therefore adds a bounded, opaque, per-action byte field that consensus
 commits to but does not interpret. Wallet standards define what goes in it.
-In the first intended use, hybrid payments, the note encryption key is derived
-from both the ECDH and an ML-KEM-768 shared secret, and the 1,088-byte KEM
-ciphertext is carried in the delivery entry. The design aim is that breaking
-ECDH alone leaves note contents private. Payments to legacy recipients remain
+In the first intended use, hybrid payments [^hybrid-mlkem768], the note
+encryption key is derived from both the ECDH and an ML-KEM-768 shared secret,
+and the 1,088-byte KEM ciphertext is carried in the delivery entry. The design
+aim is that breaking ECDH alone leaves note contents private. Payments to legacy recipients remain
 ECDH-only. The length bound is sized for an ML-KEM-1024 ciphertext (1,568 bytes)
 plus tags or metadata. [Threat Model] states what such a scheme protects and what
 it leaves exposed.
@@ -171,8 +171,8 @@ it leaves exposed.
 
 This section states what a hybrid scheme carried in delivery entries can
 protect, against whom, and what this ZIP itself guarantees. It assumes a wallet
-standard that specifies such a scheme. Such a standard would be specified
-separately from this ZIP.
+standard that specifies such a scheme, such as the hybrid ML-KEM-768 scheme of
+[^hybrid-mlkem768].
 
 ## Adversaries
 
@@ -1514,5 +1514,7 @@ consensus branch ID are assigned.
 [^hqc]: [HQC: Hamming Quasi-Cyclic. Sizes table, parameter set HQC-1.](https://pqc-hqc.org/)
 
 [^full-pq]: [Draft ZIP: Full Post-Quantum Privacy. Jack Grigg. Branch draft-str4d-full-pq-privacy of zcash/zips.](https://github.com/zcash/zips/blob/draft-str4d-full-pq-privacy/zips/draft-str4d-full-pq-privacy.md)
+
+[^hybrid-mlkem768]: [Draft ZIP: Ironwood Hybrid ML-KEM-768 Note Delivery](draft-valargroup-ironwood-hybrid-mlkem768.md)
 
 [^xiphos]: [Draft ZIP: Xiphos: Diversifiable Kopis. Jack Grigg. Branch draft-str4d-full-pq-privacy of zcash/zips.](https://github.com/zcash/zips/blob/draft-str4d-full-pq-privacy/zips/draft-str4d-xiphos.md)
