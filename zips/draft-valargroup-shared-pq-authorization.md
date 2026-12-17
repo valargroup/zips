@@ -724,7 +724,10 @@ is part of the data hashed to produce the digest.
 Before signing, each signer SHOULD authenticate every spent transparent
 coin, check that all inputs share the same spending policy and sequence
 number, review the full transaction effects, including recipients, change
-and fee, and compute the signature digest itself.
+and fee, and compute the signature digest itself. A signer SHOULD refuse to
+sign the variant 1 digest for a transaction that has legacy transparent
+inputs. That digest does not cover their amounts or scripts, and the
+transaction is invalid.
 
 For a single-key spend, one signature can authorize up to 512 coins. A
 signing service that rate-limits signature requests therefore permits more
@@ -864,12 +867,15 @@ variant byte and a placeholder NU9 branch ID on test networks only.
 
 * [Common](https://github.com/zakura-core/common/pull/924) encodes the
   records, verifies the script, and builds and signs shared spends.
-  [Revision `bf680253`](https://github.com/zakura-core/common/blob/bf680253af34ec3e9d902a6882b7323e42fabe08/crates/zcash_primitives/src/transaction/sighash_v7.rs#L116-L138)
-  still includes S.3 and S.4 in the shared digest and requires an update.
+  [Revision `0901e0cc`](https://github.com/zakura-core/common/blob/0901e0cc0980564f33d291ffd58cc26658dbd35c/crates/zcash_primitives/src/transaction/sighash_v7.rs#L203-L211)
+  hashes the 67 bytes of [Shared signature digest] and produces no shared
+  digest for a transaction with legacy transparent inputs. Its fee rule
+  counts each later shared input at the legacy rate.
 * [Zakura](https://github.com/zakura-core/zakura/pull/3032) enforces
-  activation, resolves the coins and accounts for one execution.
+  activation, resolves the coins, accounts for one execution and applies
+  the same fee weighting to mempool admission and block templates.
 * [The wallet libraries](https://github.com/zakura-core/wallet-libraries/pull/608)
-  select the variant and coordinate signing.
+  select the variant before quoting a fee and coordinate signing.
 
 # References
 
