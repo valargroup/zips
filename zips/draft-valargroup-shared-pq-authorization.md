@@ -653,7 +653,7 @@ across all transparent spend types.
 
 ZIP 317 discounts PQ input bytes because a Bonsai signature is large
 relative to the cost of verifying it. A later shared input carries no
-signature, so ZIP TBD counts its bytes at the legacy rate.
+signature, so this ZIP counts its bytes at the legacy rate.
 
 | Input | Bytes | Input actions |
 |-------|------:|--------------:|
@@ -945,7 +945,7 @@ variant byte and a placeholder NU9 branch ID on test networks only.
     rate. Splitting required 1,065,418 input actions versus 1,059,905 for
     groups. At 1,000 zatoshis per action, the estimated additional fee was
     0.055 ZEC across the sample. This estimate predates the fee weighting in
-    ZIP TBD and excludes operating costs and later spends of the proceeds.
+    this ZIP and excludes operating costs and later spends of the proceeds.
 
 [^fee-benchmark]: Derived from the first two rows of the table in “Block
     validation cost”, dividing each time by the number of inputs. With cold
