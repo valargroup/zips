@@ -67,17 +67,22 @@ and giving its position in the input list. This extra information is the
 Even if the coins have the same value, they came from different outputs,
 so removing just the position would still leave two different messages.
 
-Shared authorization changes the first byte (S.1) to distinguish the two
-ways of signing and leaves out the entire input-specific context (S.7).
+Shared authorization sets the first byte (S.1) to `01` and omits the
+input-specific context (S.7). It also omits the digests of legacy input
+amounts (S.3) and scripts (S.4). Shared spends cannot include legacy
+inputs, so both digests would be constant.
 
 ```
-                              Individual             Shared
-S.1      Signing variant      00                     01 (provisional)
-S.2–S.6  Common fields        130 bytes              Same 130 bytes
-S.7      Signature context    One input (100 bytes)  Empty (0 bytes)
-                              -------------------    ----------------
-         Bytes hashed         231                    131
-         Digest Bonsai signs  32 bytes per input     32 bytes for both
+                               Individual          Shared
+S.1       Signing variant      00                  01 (provisional)
+S.2       Transaction ID       32 bytes            32 bytes
+S.3, S.4  Legacy input digests 64 bytes            Omitted
+S.4b      Spent PQ outputs     32 bytes            32 bytes
+S.5, S.6  Bundle identifiers    2 bytes             2 bytes
+S.7       Signature context    100 bytes           Omitted
+                               ------------------  -----------------
+          Bytes hashed         231                 67
+          Digest Bonsai signs  32 bytes per input  32 bytes for both
 ```
 
 Omitting S.7 is safe here because two other parts of the signed message
@@ -180,35 +185,23 @@ an invalid transaction.
 
 ## Shared signature digest
 
-For variant 1, use ZIP 248's “Variant 0 Signature Digest” with S.1 set to
-`01` and S.7 empty. S.7 contributes no bytes, including no length prefix.
-Hash the following 131 bytes in order with BLAKE2b-256 personalized by
-`ZcashSigHash_v7_`.
+For sighash variant 1, hash the following 67 bytes in order with BLAKE2b-256
+personalized by `ZcashSigHash_v7_`. Field numbers refer to ZIP 248 [^zip-0248].
 
 ```
 S.1    01                          1 byte   sighashVariant
 S.2    txid_digest                32 bytes
-S.3    amounts_sig_digest         32 bytes
-S.4    scriptpubkeys_sig_digest   32 bytes
 S.4b   pq_spent_outputs_digest    32 bytes
 S.5    00                          1 byte   CompactSize(bundleType)
 S.6    00                          1 byte   CompactSize(bundleVariant)
 ```
 
+S.3, S.4 and S.7 contribute no bytes. Do not insert empty-list hashes,
+length prefixes or placeholders for these fields.
+
 S.2 binds the transaction effects, including ordered outpoints, sequences,
-outputs, expiry height and consensus branch ID. S.3 and S.4 are the ZIP 248
-hashes of the empty legacy lists. S.4b binds each spent PQ coin's value,
-format, scheme and commitment in input order.
-
-With no legacy inputs, S.3 and S.4 are each BLAKE2b-256 of the empty byte
-string under their ZIP 248 personalizations (`ZTxTrAmountsHash` and
-`ZTxTrScriptsHash`). They are not hashes of an encoded zero count, so they
-are the same in every shared spend:
-
-```
-S.3    cbdc27bd0946a43495971d2887d6dd1eb4bfde3807b0f74e195e9dc17d4eb3f0
-S.4    f1c4ad734fe0613f1078b0598d9baa9a9663de48f390393cf842aa37fe095b98
-```
+outputs, expiry height and consensus branch ID. S.4b binds each spent PQ
+coin's value, format, scheme and commitment in input order.
 
 The transaction identifier and authorizing digest algorithms are unchanged.
 A.1.0c hashes the exact `pq_in_auth` sequence, including every
@@ -260,9 +253,8 @@ signature operations.
 * **Bundle-local rules.** The `sighashInfo` of each entry in `pq_in_auth`
   MUST specify sighash variant 0 or 1. If any PQ input selects variant 1,
   the transaction MUST satisfy [Variant selection and encoding].
-* **Sighash Variants and Variant 0 Signature Digest.** Both variants commit
-  to all transaction effects and every spent transparent coin. Variant 0
-  retains its existing digest and per-input context for PQ inputs. Variant 1
+* **Sighash Variants and Variant 0 Signature Digest.** Variant 0 is unchanged.
+  It includes S.3 and S.4 even when there are no legacy inputs. Variant 1
   uses the [Shared signature digest] to authorize all PQ inputs together.
 * **Transparent Sighash Algorithms.** In transparent bundle variant 0,
   legacy inputs retain sighash variant 0. PQ inputs use either sighash
@@ -438,11 +430,12 @@ signing service that rate-limits signature requests therefore permits more
 coins to be spent per request under shared authorization. Enforcing a
 spending limit requires examining the transaction effects.
 
-S.1 separates the two signing variants. S.2 and S.4b together identify the
-entire ordered list of inputs and their coins, leaving no subset for S.7 to
-identify. Under the security assumptions of ZIPs 248 and 273, changing the
-list, any spent coin, a sequence, payment, fee, expiry height or consensus
-branch invalidates the signatures.
+S.1 separates the two signing variants. Omitting S.3 and S.4 relies on
+the rule excluding legacy inputs. Every spent transparent coin is a PQ
+coin, so S.2 and S.4b together cover the ordered list of inputs and their
+coins. Under the security assumptions of ZIPs 248 and
+273, changing the list, any spent coin, a sequence, payment, fee, expiry
+height or consensus branch invalidates the signatures.
 
 Valid individual and shared authorizations of the same effects have the same
 transaction identifier and different authorizing digests. A validator cannot
@@ -498,8 +491,22 @@ effects.
 
 # Test Vectors
 
-These examples use provisional byte `01`. Signed transactions and expected
-digest bytes are pending variant assignment and review.
+These examples use provisional byte `01`. Signed transactions and their
+expected digests are pending variant assignment and review.
+
+## Shared digest example
+
+This example tests only the final hash in [Shared signature digest].
+The two intermediate digests are synthetic. All bytes are in hash input
+or output order.
+
+```
+S.2    000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
+S.4b   202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f
+
+Input   01 || S.2 || S.4b || 00 || 00
+Digest  bcf41be7c69c6b1a542d1965afe77272a54ef804796ed63d8c441e8a15b6ad02
+```
 
 ## Three single-key inputs
 
@@ -548,6 +555,9 @@ record is `01 01 00`. Two signatures suffice in place of ten.
   checks, exceeded budgets and other ZIP 273 violations. Preserve valid
   variant 0 spends, including signature-free paths, mixed legacy and PQ
   inputs and spends above the shared cap.
+* Reject shared signatures made over a digest that includes S.3, S.4 or
+  both. With no legacy inputs, check that the variant 0 digest still
+  includes both fields for individual PQ and shielded signatures.
 * Keep signatures fixed and reject additions, removals, reordering and each
   change listed in [Security Considerations]. For identical effects check
   equal transaction identifiers and different authorizing digests.
@@ -560,8 +570,9 @@ Draft implementations exist and are not merged. They use the provisional
 variant byte and a placeholder NU9 branch ID on test networks only.
 
 * [Common](https://github.com/zakura-core/common/pull/924) encodes the
-  records, computes the digest, verifies the script, and builds and signs
-  shared spends.
+  records, verifies the script, and builds and signs shared spends.
+  [Revision `bf680253`](https://github.com/zakura-core/common/blob/bf680253af34ec3e9d902a6882b7323e42fabe08/crates/zcash_primitives/src/transaction/sighash_v7.rs#L116-L138)
+  still includes S.3 and S.4 in the shared digest and requires an update.
 * [Zakura](https://github.com/zakura-core/zakura/pull/3032) enforces
   activation, resolves the coins and accounts for one execution.
 * [The wallet libraries](https://github.com/zakura-core/wallet-libraries/pull/608)
