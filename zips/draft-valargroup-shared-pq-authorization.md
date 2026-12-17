@@ -226,155 +226,34 @@ signature operations.
 
 ## Changes to ZIP 248
 
-The definitions above remain in this ZIP. ZIP 248 changes in five places,
-each referring to them. Below, “ZIP TBD” stands for the number that the ZIP
-Editors assign to this ZIP, and `[#zip-tbd]_` for a reference to it.
-
-In “Bundle-local rules”, replace:
-
-> ```
-> * For each PQ input, the ``sighashInfo`` of the corresponding entry in
->   ``pq_in_auth`` MUST specify sighash variant 0.
-> ```
-
-with:
-
-> ```
-> * For each PQ input, the ``sighashInfo`` of the corresponding entry in
->   ``pq_in_auth`` MUST specify sighash variant 0 or sighash variant 1. A
->   transaction in which any of them specifies sighash variant 1 MUST satisfy
->   the 'Variant selection and encoding' section of ZIP TBD. [#zip-tbd]_
-> ```
-
-In “Sighash Variants”, after:
-
-> ```
-> Variant 0 is the "commit to all effecting data" sighash algorithm.
-> ```
-
-add:
-
-> ```
-> Variant 1 also commits to all effecting data, but to no single input, so
-> that one authorization covers every PQ input of a transparent bundle. It is
-> defined in ZIP TBD. [#zip-tbd]_
-> ```
-
-In “Variant 0 Signature Digest”, replace:
-
-> ```
-> For sighash variant 0 (the only variant
-> currently defined for v7 transactions), the digest algorithm is as specified
-> below.
-> ```
-
-with:
-
-> ```
-> For sighash variant 0, the digest algorithm is as specified below. The digest
-> algorithm for sighash variant 1 is specified in the 'Shared signature digest'
-> section of ZIP TBD. [#zip-tbd]_
-> ```
-
-In “Transparent Sighash Algorithms”, replace:
-
-> ```
-> For the transparent bundle at ``bundleVariant = 0``, sighash variant 0 is the
-> only variant defined, and its ``associatedData`` is the empty byte string. A
-> signature made with it commits to the digest defined in `Variant 0 Signature
-> Digest`_, with ``bundleType = 0``, ``bundleVariant = 0``, and the
-> ``signature_context`` defined in `S.7: Transparent Signature Context`_.
-> ```
-
-with:
-
-> ```
-> For the transparent bundle at ``bundleVariant = 0``, sighash variants 0 and 1
-> are defined. The ``associatedData`` of each is the empty byte string. A
-> signature made with variant 0 commits to the digest defined in `Variant 0
-> Signature Digest`_, with ``bundleType = 0``, ``bundleVariant = 0``, and the
-> ``signature_context`` defined in `S.7: Transparent Signature Context`_.
-> Variant 1 is defined only for PQ inputs. A signature made with it commits to
-> the digest defined in the 'Shared signature digest' section of ZIP TBD.
-> [#zip-tbd]_
-> ```
-
-In the same section, replace:
-
-> ```
-> A PQ input uses sighash variant 0, as required in `Bundle-local rules`_. The
-> PQ protocol specifies how the input script uses the resulting digest. [#zip-0273]_
-> ```
-
-with:
-
-> ```
-> A PQ input uses a sighash variant permitted by `Bundle-local rules`_. The
-> PQ protocol specifies how the input script uses the resulting digest. [#zip-0273]_
-> ```
+* **Bundle-local rules.** The `sighashInfo` of each entry in `pq_in_auth`
+  MUST specify sighash variant 0 or 1. If any PQ input selects variant 1,
+  the transaction MUST satisfy [Variant selection and encoding].
+* **Sighash Variants and Variant 0 Signature Digest.** Both variants commit
+  to all transaction effects and every spent transparent coin. Variant 0
+  retains its existing digest and per-input context for PQ inputs. Variant 1
+  uses the [Shared signature digest] to authorize all PQ inputs together.
+* **Transparent Sighash Algorithms.** In transparent bundle variant 0,
+  legacy inputs retain sighash variant 0. PQ inputs use either sighash
+  variant permitted by “Bundle-local rules”. For both sighash variants,
+  `associatedData` MUST be empty.
 
 ## Changes to ZIP 273
 
-ZIP 273 changes in four areas. Its check budget, signature operation count
-and fee formulas remain as written: for an empty input script they already
-give a budget of zero, zero signature operations and 43 bytes. ZIP 273 is a
-Markdown document, so `[^zip-tbd]` stands for the reference to this ZIP.
+Remove “One signature that authorizes several inputs sharing a key” from
+“Non-requirements”. The following changes apply only to sighash variant 1.
 
-In “Non-requirements”, remove:
+* **Input script.** The first input script MUST contain 1 to 1,000 pushes.
+  Each later input script MUST be empty.
+* **Digests.** Each PQ signature check in the first input's script uses
+  the [Shared signature digest].
+* **Spending a PQ output.** The [Shared spending rules] replace the
+  per-input spending rules. Check every coin and evaluate the first
+  input's script once.
 
-> ```
-> * One signature that authorizes several inputs sharing a key.
-> ```
-
-In “Input script”, replace:
-
-> ```
-> A PQ input script consists of 1 to 1,000 push operations.
-> ```
-
-with:
-
-> ```
-> A PQ input script consists of 1 to 1,000 push operations. The one exception
-> is a PQ input, other than the first, whose `sighashInfo` specifies sighash
-> variant 1. Its input script is empty, as specified in "Shared spending
-> rules" in ZIP TBD [^zip-tbd].
-> ```
-
-In “Digests”, replace:
-
-> ```
-> For a PQ input, use the "Variant 0 Signature Digest" with `bundleType = 0`,
-> `bundleVariant = 0` and the PQ input context in S.7.
-> ```
-
-with:
-
-> ```
-> For a PQ input whose `sighashInfo` specifies sighash variant 0, use the
-> "Variant 0 Signature Digest" with `bundleType = 0`, `bundleVariant = 0` and
-> the PQ input context in S.7. For sighash variant 1, use the digest defined
-> in "Shared signature digest" in ZIP TBD [^zip-tbd].
-> ```
-
-In “Spending a PQ output”, replace:
-
-> ```
-> A PQ input is valid only if its `scriptSig` has the encoding defined in
-> [Input script], its body hashes to the commitment of the PQ coin being
-> spent, and evaluation succeeds under the rules below.
-> ```
-
-with:
-
-> ```
-> A PQ input whose `sighashInfo` specifies sighash variant 0 is valid only if
-> its `scriptSig` has the encoding defined in [Input script], its body hashes
-> to the commitment of the PQ coin being spent, and evaluation succeeds under
-> the rules below. PQ inputs that specify sighash variant 1 are valid only as
-> specified in "Shared spending rules" in ZIP TBD [^zip-tbd], which evaluates
-> the first PQ input's script once under the rules below.
-> ```
+The check budget, signature operation count and fee formulas are unchanged.
+Each later input has a check budget of zero, counts as zero signature
+operations and contributes 43 bytes to the fee calculation.
 
 # Rationale
 
