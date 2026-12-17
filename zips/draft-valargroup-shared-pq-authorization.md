@@ -50,8 +50,7 @@ of the encoded inputs.
 With a prepared key, a physical Ledger Nano S Plus took 85.27 seconds
 for ten signatures including USB transfer [^ledger].
 On an Apple M4 Max, single-threaded verification took a median of 61.3 µs
-per signature [^verification]. Both measurements used an earlier Bonsai
-build. Neither timed a shared transaction.
+per signature [^verification].
 
 # Privacy Implications
 
