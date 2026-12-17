@@ -28,12 +28,16 @@ script commitments and have the same sequence number. Coin values may differ.
 The transaction can pay any permitted recipients and include shielded bundles.
 
 The first input supplies the script. A validator checks every coin and runs
-the script once. A single-key spend needs one signature and a $k$-of-$n$
-spend needs $k$. Each covers all transaction effects and every spent
+the script once. A single-key spend needs one signature and a *k*-of-*n*
+spend needs *k*. Each covers all transaction effects and every spent
 transparent coin. Sharing is optional. It makes repeated payments to one
 address cheaper to spend together, which may encourage address reuse.
 
 # Motivation
+
+A miner may receive repeated payouts from a mining pool at one address.
+An exchange may sweep several payments from a customer's deposit address
+into its hot wallet.
 
 Each payment creates a separate coin. ZIP 248 includes the input's position
 in the signed message, so spending ten coins at one single-key PQ address
@@ -115,15 +119,16 @@ and share only when several payments have already arrived at one address.
 * Bind each signature to all transaction effects and all spent transparent coins.
 * Bound verification work and account for every coin and every encoded byte.
 * Preserve individual authorization for every existing spending path.
-* Allow shared authorization in multisignature spending paths, with a separate signature for each required signer.
+* Allow shared authorization in multisignature spending paths, with a
+  separate signature for each required signer.
 
 # Non-requirements
 
-* Sharing signatures submitted from distinct keys
+* Sharing signatures submitted from distinct keys.
 * Mixed legacy and PQ transparent input transactions which are processed via
-standard rules.
+  standard rules.
 * Keys, addresses, outputs, Bonsai, the transaction version, fee weights,
-relay limits, expiry and branch binding are unchanged.
+  relay limits, expiry and branch binding are unchanged.
 
 # Specification
 
