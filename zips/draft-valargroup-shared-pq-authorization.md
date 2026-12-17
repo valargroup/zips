@@ -416,10 +416,30 @@ but the stream creates no new coins to sweep.
 
 ## The 512-input limit
 
-Each additional shared input occupies 43 bytes (36 for the outpoint, 4 for
-the sequence and 3 for authorization) but still requires a coin lookup and
-a state update. The cap bounds this work per transaction, independently of
-relay policy. A block can contain several such transactions.
+Without shared authorization, the default 320,000-byte relay limit allows
+40 inputs in a single-key PQ transparent consolidation. The 2,000,000-byte
+consensus block size limit allows about 252. Shared authorization reduces
+each additional input from 7,903 to 43 bytes (36 for the outpoint, 4 for
+the sequence and 3 for authorization).
+
+The validator checks one signature but still looks up each coin. The table
+compares validation time for one transaction at the proposed cap and near
+each size limit without the cap.
+
+| Binding limit | Inputs | Warm cache | Cold cache |
+|---------------|-------:|-----------:|-----------:|
+| Proposed consensus input cap | 512 | 9 ms | 127 ms |
+| Default relay size alone | 7,250 | 122 ms | 1.71 s |
+| Consensus block size alone | 46,280 | 760 ms | 6.07 s |
+
+Times are medians of three runs on an Intel Xeon Platinum 8358 using a
+standalone validator and five million synthetic unspent outputs in RocksDB.
+They include coin lookups and exclude database writes.
+
+At 512 inputs, the consensus cap binds before either size limit. It bounds
+coin lookups and state updates per transaction even if a separate proposal
+later increases the block size limit. A block can contain several such
+transactions.
 
 Excluding ZCG, 213,219 of 213,384 multi-input, single-address spends fit
 the cap (99.92%). The savings depend on how wallets handle the other 165
