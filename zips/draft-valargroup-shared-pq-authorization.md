@@ -52,6 +52,43 @@ for ten signatures including USB transfer [^ledger].
 On an Apple M4 Max, single-threaded verification took a median of 61.3 µs
 per signature [^verification].
 
+## Why one signature can cover several inputs (non-normative)
+
+Suppose Alice spends two coins she received at the same single-key address.
+Under ZIP 248, both signatures already cover all transaction effects and
+both coins. Each signature also singles out one input by repeating its details
+and giving its position in the input list. This extra information is the
+[signature context (S.7)](https://zips.z.cash/zip-0248#s-7-transparent-signature-context).
+Even if the coins have the same value, they came from different outputs,
+so removing just the position would still leave two different messages.
+
+Shared authorization changes the first byte (S.1) to distinguish the two
+ways of signing and leaves out the entire input-specific context (S.7).
+
+```
+                              Individual             Shared
+S.1      Signing variant      00                     01 (provisional)
+S.2–S.6  Common fields        130 bytes              Same 130 bytes
+S.7      Signature context    One input (100 bytes)  Empty (0 bytes)
+                              -------------------    ----------------
+         Bytes hashed         231                    131
+         Digest Bonsai signs  32 bytes per input     32 bytes for both
+```
+
+Omitting S.7 is safe here because two other parts of the signed message
+already cover every input in order.
+
+* The transaction ID (S.2) includes the [PQ effects digest](https://zips.z.cash/zip-0248#t-3-0d-pq-effects-digest),
+  which identifies each previous output by transaction ID and output
+  index and records each input's sequence number.
+* The [spent PQ outputs digest (S.4b)](https://zips.z.cash/zip-0248#s-4b-pq-spent-outputs-digest)
+  covers each coin's value, format, signature scheme and script commitment.
+
+The [Shared spending rules] require the same spending policy and sequence
+number for both inputs. Alice authorizes both together, so there is no
+single input to pick out. Adding, removing or reordering inputs invalidates
+her signature.
+
 # Privacy Implications
 
 - Variants: two variants are in use at the same time. Every PQ input records its variant, so a spend that could be shared shows whether the wallet shared it. This distinguishes wallets that share from wallets that do not. While few wallets support sharing, using it is itself identifying.
