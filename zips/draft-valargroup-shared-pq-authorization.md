@@ -92,13 +92,22 @@ her signature.
 
 # Privacy Implications
 
-- Variants: two variants are in use at the same time. Every PQ input records its variant, so a spend that could be shared shows whether the wallet shared it. This distinguishes wallets that share from wallets that do not. While few wallets support sharing, using it is itself identifying.
-- There are no other privacy implications compared to individual spends.
+Each PQ transparent output reveals its script commitment when it is created.
+Observers can already link outputs with identical commitments before any of
+them are spent. Sharing adds no new link between those outputs.
 
-The remaining effect is indirect. Cheaper consolidation may encourage
-address reuse, and reused addresses link payments whether or not the coins
-are later spent together. Wallets can keep issuing fresh addresses and share
-only when several payments have already arrived at one address.
+Each PQ input records its signing variant, so observers can see whether a
+wallet used shared authorization. While few wallets support sharing, its
+use can help identify the wallet software.
+
+Cheaper consolidation may encourage address reuse. For example, a wallet
+that returns change to the address it spent from may pay a lower fee when
+it spends that change together with later deposits. The matching commitment
+also makes the change easy to recognize. In a transaction with two transparent
+outputs, this can reveal which amount went to the recipient.
+
+Wallets can use fresh receivers for payments and change where available,
+and share only when several payments have already arrived at one address.
 
 # Requirements
 
