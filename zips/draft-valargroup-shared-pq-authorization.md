@@ -3,7 +3,7 @@
     Owners: Roman Akhtariev <roman@valargroup.dev>
     Status: Draft
     Category: Consensus
-    Updates: ZIP 248, ZIP 273
+    Updates: ZIP 248, ZIP 273, ZIP 317
     Created: 2026-12-12
     License: MIT
 
@@ -50,7 +50,7 @@ of the encoded inputs.
 | Signatures | 10 | 1 |
 | Bonsai verifications | 10 | 1 |
 | Encoded input bytes | 79,030 | 8,290 |
-| ZIP 317 input actions | 99 | 11 |
+| ZIP 317 input actions | 99 | 13 |
 
 With a prepared key, a physical Ledger Nano S Plus took 85.27 seconds
 for ten signatures including USB transfer [^ledger].
@@ -127,8 +127,8 @@ and share only when several payments have already arrived at one address.
 * Sharing signatures submitted from distinct keys.
 * Mixed legacy and PQ transparent input transactions which are processed via
   standard rules.
-* Keys, addresses, outputs, Bonsai, the transaction version, fee weights,
-  relay limits, expiry and branch binding are unchanged.
+* Keys, addresses, outputs, Bonsai, the transaction version, relay size
+  limits, expiry and branch binding are unchanged.
 
 # Specification
 
@@ -251,9 +251,29 @@ Remove “One signature that authorizes several inputs sharing a key” from
   per-input spending rules. Check every coin and evaluate the first
   input's script once.
 
-The check budget, signature operation count and fee formulas are unchanged.
-Each later input has a check budget of zero, counts as zero signature
-operations and contributes 43 bytes to the fee calculation.
+The check budget and signature operation count formulas are unchanged.
+Each later input has a check budget of zero and counts as zero signature
+operations. In “Fees”, use the input sizes defined in ZIP 273 with the
+weights in [Changes to ZIP 317].
+
+## Changes to ZIP 317
+
+From activation of ZIP TBD, wallets and nodes SHOULD use the following
+input term for the transparent contribution to the conventional fee of a
+v7 transaction under ZIP 317 [^zip-0317].
+
+$$\mathsf{ceiling}((5 T + P + 5 S) / 800)$$
+
+* $T$ is the total encoded size in bytes of the legacy transparent inputs.
+* $P$ is the total encoded size in bytes of the individually authorized PQ
+  inputs or, for shared authorization, the size of the first PQ input.
+* $S$ is the total encoded size in bytes of all later shared PQ inputs.
+  It is zero for transactions without shared authorization.
+
+Exclude the transparent bundle's count fields. Combine all inputs before
+rounding up to whole actions. All other ZIP 317 fee rules are unchanged.
+The conventional fee is a policy recommendation and does not affect
+consensus validity.
 
 # Rationale
 
@@ -332,11 +352,25 @@ spends [^sample].
 Where splitting is possible, it retains 99.98% of what whole-transaction
 sharing would save without a cap.
 
-For a single key the first input occupies 7,903 bytes, including a 7,858-byte
-script and its three-byte length. With 511 more inputs the total is 29,876
-bytes, or 38 input actions. ZIP 317 Revision 3 [^zip-0317] rounds up once
-per transaction at 800 bytes per PQ input action. Outputs and other bundles
-also affect the fee.
+## Fee weighting
+
+ZIP 317 counts 800 PQ input bytes per action because Bonsai signatures
+are large relative to their verification cost. Each later shared input
+carries no signature but still requires a coin lookup and a state update.
+ZIP TBD therefore counts these inputs at the legacy rate of 160 bytes
+per action.
+
+In a standalone benchmark with five million synthetic unspent outputs,
+a block-sized workload of shared spends with up to 512 inputs each
+consumed 34,091 coins, compared with 13,352 for legacy P2PKH consolidations.
+With cold database pages, the shared workload read 62% more bytes from
+disk and took 39% longer to validate. With warm pages it took 32% less
+time. These comparisons use the median of three runs per condition.
+
+For 512 single-key inputs, the first input occupies 7,903 bytes and the
+other 511 occupy 43 bytes each. The 29,876 encoded bytes count as 148
+input actions, down 97.1% from 5,058 with individual authorization.
+Outputs and other bundles can also affect the fee.
 
 ## Exchange sweeps
 
@@ -347,10 +381,10 @@ with shared authorization.
 
 Across 4,829 exchange-linked sweeps, splitting and independent groups would
 each save 63,255 signatures under default relay limits [^sweeps]. Splitting
-would take 26,376 transactions versus 5,802 (4.5 times as many) and add about
-0.055 ZEC in conventional fees across the sample (0.5%, or about USD 35 at
-an illustrative USD 643 per ZEC).
-The estimate excludes operating costs and later spends of the proceeds.
+would take 26,376 transactions versus 5,802 (4.5 times as many).
+The original model priced all PQ input bytes at the ZIP 317 Revision 3
+rate. Its estimate of 0.055 ZEC in additional fees predates the weighting
+in ZIP TBD and excludes operating costs and later spends of the proceeds.
 
 # Security Considerations
 
@@ -508,8 +542,8 @@ one execution. Wallets would select the variant and coordinate signing.
     For default relay size, batch up to 40 addresses in first-appearance
     order with two reference bytes per grouped input, or up to 40 individual
     single coins. No address supplied more than 59 inputs per sweep.
-    Splitting costs 1,065,418 input actions versus 1,059,905 for groups,
-    at 1,000 zatoshis per action.
+    Under ZIP 317 Revision 3, splitting cost 1,065,418 input actions versus
+    1,059,905 for groups, at 1,000 zatoshis per action.
 
 [^ledger]: [Bonsai. Ledger Nano S Plus signing measurements, messages 130 through 139.](https://github.com/valargroup/bonsai/blob/55798ebb147b4293c4d7708e15b458645a407941/docs/ledger-parents-blake2s-stream.csv)
 
