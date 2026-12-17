@@ -127,6 +127,9 @@ and share only when several payments have already arrived at one address.
 * Sharing signatures submitted from distinct keys.
 * Sharing in transactions that mix legacy and PQ transparent inputs. Such
   transactions use individual authorization.
+* Specifying how partially created Zcash transactions (PCZTs) represent,
+  combine or finalize shared authorizations. This belongs in a separate
+  wallet specification.
 * Keys, addresses, outputs, Bonsai, the transaction version, relay size
   limits, expiry and branch binding are unchanged.
 
@@ -400,10 +403,10 @@ other 511 occupy 43 bytes each. The 29,876 encoded bytes count as 148
 input actions, down 97.1% from 5,058 with individual authorization.
 Outputs and other bundles can also affect the fee.
 
-Input sizes in this ZIP count the outpoint, the sequence, the
-`TransparentSighashInfo` and the length-prefixed `scriptSig`. They exclude
-the input count and the length prefixes of the enclosing bundle data, so an
-encoded transaction can differ from these sums by a few bytes.
+For ZIP 317, each PQ input contributes its outpoint, sequence number,
+`TransparentSighashInfo` and length-prefixed `scriptSig`. These input sizes
+exclude the input count and enclosing bundle lengths. The full transaction
+size also includes the header, outputs and any other bundles.
 
 ## Exchange sweeps
 
@@ -470,31 +473,28 @@ payments. Indexers can associate the first script with each input while
 retaining its own outpoint and amount. Relay policy can treat the empty
 script of a later input as standard only within a shared transaction.
 
-Wallets keep existing derivation and recovery procedures. Check eligibility
-and signer support before quoting a fee. Signers may support single-key
-spends first, and a wallet may decline sharing for a spending policy its
-signers do not support. If sharing is unavailable, including for more than
-512 coins that the wallet does not split, construct and price an individual
-spend before collecting signatures.
+Wallets keep their existing derivation and recovery procedures.
 
-In a partially created Zcash transaction (PCZT), fix the input order and
-variant before signing, and record the variant on every PQ input. The
-transaction identifier does not commit to the variant and the two forms pay
-different fees, so every role rejects a PCZT whose PQ inputs disagree on it.
-Signers check every coin, the common policy, recipients, change and fee.
-Combiners reject copies whose variants, inputs or coins differ, checking the
-coins where they have the funding data. A party that keeps its own copy
-combines each reply with it. A reply with the variant removed from every
-input would otherwise read as an individual spend of the same effects that
-pays the lower shared fee.
+## Authorization and fees
 
-Collect shared signatures only on the first input and reject signatures on
-later inputs. A shared spend is fully signed when the first input holds the
-signatures its script requires. A finalized later input has an empty script,
-which is consistent with any body it records. PCZT encoding and hardware
-interfaces belong in wallet specifications. Until one defines a field for
-the variant, an implementation has to carry it in a proprietary entry, which
-other parties may drop.
+Before quoting a fee, check that the inputs are eligible and that the
+required signers support sharing for this spending policy. A signer may
+support single-key spends first.
+
+The transaction identifier commits to the explicit fee but excludes the
+signing variant [^zip-0248]. For identical transaction effects, both forms
+pay the same fee. Under [Changes to ZIP 317], sharing can lower the
+conventional fee by reducing the input contribution. The conventional fee
+stays the same if outputs determine the transparent contribution in both
+forms.
+
+If sharing is unavailable, price the individual form and check its size
+before signing. A fee quoted for sharing may fall below the conventional
+fee for individual authorization. If the transaction is too large, select
+different inputs or split the spend where possible. Shared PQ signatures
+cannot authorize individual inputs. Changing the explicit fee also changes
+the transaction identifier and requires new signatures over the revised
+effects.
 
 # Test Vectors
 
@@ -561,7 +561,7 @@ variant byte and a placeholder NU9 branch ID on test networks only.
 
 * [Common](https://github.com/zakura-core/common/pull/924) encodes the
   records, computes the digest, verifies the script, and builds and signs
-  shared spends, including the PCZT section.
+  shared spends.
 * [Zakura](https://github.com/zakura-core/zakura/pull/3032) enforces
   activation, resolves the coins and accounts for one execution.
 * [The wallet libraries](https://github.com/zakura-core/wallet-libraries/pull/608)
