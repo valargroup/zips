@@ -1,6 +1,7 @@
     ZIP: Unassigned
     Title: Shared Authorization for Post-Quantum Transparent Inputs
     Owners: Roman Akhtariev <roman@valargroup.dev>
+            Dev Ojha <dev@valargroup.dev>
     Status: Draft
     Category: Consensus
     Updates: ZIP 248, ZIP 273, ZIP 317
@@ -24,7 +25,7 @@ Its authorization is entry 0 of `pq_in_auth`. Byte strings are hexadecimal.
 
 This ZIP lets a v7 transaction spend 2 to 512 PQ transparent coins with one
 authorization. All transparent inputs must spend PQ coins with identical
-script commitments and have the same sequence number. Coin values may differ.
+script commitments. Coin values may differ.
 The transaction can pay any permitted recipients and include shielded bundles.
 
 The first input supplies the script. A validator checks every coin and runs
