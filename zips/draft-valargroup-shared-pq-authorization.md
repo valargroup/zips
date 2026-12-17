@@ -9,8 +9,9 @@
 
 # Terminology
 
-The key words "MUST" and "MUST NOT" in this document are to be interpreted as
-described in BCP 14 [^BCP14] when, and only when, they appear in all capitals.
+The key words "MUST", "MUST NOT" and "SHOULD" in this document are to be
+interpreted as described in BCP 14 [^BCP14] when, and only when, they appear
+in all capitals.
 
 This ZIP uses the terms of the Zcash Protocol Specification [^protocol], the v7
 transaction format [^zip-0248] and the post-quantum (PQ) transparent protocol
@@ -420,10 +421,19 @@ The estimate excludes operating costs and later spends of the proceeds.
 
 # Security Considerations
 
-A coordinator can propose any input list. Before signing, each signer must
-authenticate every spent transparent coin, check that each input satisfies
-the common policy and review the full transaction effects, including
-recipients, change and fee.
+A signer given only a 32-byte digest cannot tell whether it is signing for
+one input or for every PQ input in the transaction. The variant byte (S.1)
+is part of the data hashed to produce the digest.
+
+Before signing, each signer SHOULD authenticate every spent transparent
+coin, check that all inputs share the same spending policy and sequence
+number, review the full transaction effects, including recipients, change
+and fee, and compute the signature digest itself.
+
+For a single-key spend, one signature can authorize up to 512 coins. A
+signing service that rate-limits signature requests therefore permits more
+coins to be spent per request under shared authorization. Enforcing a
+spending limit requires examining the transaction effects.
 
 S.1 separates the two signing variants. S.2 and S.4b together identify the
 entire ordered list of inputs and their coins, leaving no subset for S.7 to
