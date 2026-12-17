@@ -212,7 +212,7 @@ signature operations.
 
 ## Changes to ZIP 248
 
-The definitions above remain in this ZIP. ZIP 248 changes in four places,
+The definitions above remain in this ZIP. ZIP 248 changes in five places,
 each referring to them. Below, “ZIP TBD” stands for the number that the ZIP
 Editors assign to this ZIP, and `[#zip-tbd]_` for a reference to it.
 
@@ -285,12 +285,32 @@ with:
 > [#zip-tbd]_
 > ```
 
+In the same section, replace:
+
+> ```
+> A PQ input uses sighash variant 0, as required in `Bundle-local rules`_. The
+> PQ protocol specifies how the input script uses the resulting digest. [#zip-0273]_
+> ```
+
+with:
+
+> ```
+> A PQ input uses a sighash variant permitted by `Bundle-local rules`_. The
+> PQ protocol specifies how the input script uses the resulting digest. [#zip-0273]_
+> ```
+
 ## Changes to ZIP 273
 
-ZIP 273 changes in three areas. Its check budget, signature operation count
+ZIP 273 changes in four areas. Its check budget, signature operation count
 and fee formulas remain as written: for an empty input script they already
 give a budget of zero, zero signature operations and 43 bytes. ZIP 273 is a
 Markdown document, so `[^zip-tbd]` stands for the reference to this ZIP.
+
+In “Non-requirements”, remove:
+
+> ```
+> * One signature that authorizes several inputs sharing a key.
+> ```
 
 In “Input script”, replace:
 
