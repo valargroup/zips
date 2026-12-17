@@ -215,7 +215,9 @@ A.1.0c hashes the exact `pq_in_auth` sequence, including every
 
 For variant 1, the steps below replace ZIP 273's per-input “Spending a PQ
 output”. A full validator MUST reject the transaction if any step fails. It
-MUST NOT retry with individual authorization.
+MUST NOT retry with individual authorization. Because later scripts are
+empty, no transaction satisfies both variants. The rule forbids evaluating
+the first input under the variant 0 digest.
 
 1. Resolve every coin. Enforce coin kinds, distinct unspent outpoints, maturity,
    finality, lock time and value limits. Count each value separately in the
@@ -597,8 +599,8 @@ record is `01 01 00`. Two signatures suffice in place of ten.
 
 * Accept 2 and 512 shared inputs. Reject 1 and 513. Cover the encoding of
   the PQ input count at 252 and 253, two valid 512-input spends in one
-  block, and a validator that resolves or verifies a later input before
-  the first.
+  block, a validator that resolves or verifies a later input before the
+  first, and a later input whose coin is created earlier in the same block.
 * Accept unequal amounts, different recipients, shielded bundles whose
   signatures use the variant 0 digest, single-key,
   timelocked, conditional recovery and `OP_CHECKPQSIGADD` spends (1-of-2,
