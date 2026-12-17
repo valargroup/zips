@@ -21,16 +21,18 @@ Its authorization is entry 0 of `pq_in_auth`. Byte strings are hexadecimal.
 
 # Abstract
 
-This ZIP lets a v7 transaction spend 2 to 512 PQ transparent coins with one
-authorization. All transparent inputs must spend PQ coins with identical
-script commitments and have the same sequence number. Coin values may differ.
-The transaction can pay any permitted recipients and include shielded bundles.
+This ZIP lets a v7 transaction spend multiple single-key PQ transparent inputs
+with one signature, saving bandwidth and signing time. Multisig remains
+supported. For a $k$-of-$n$ spend, one set of $k$ signatures covers all inputs.
 
-The first input supplies the script. A validator checks every coin and runs
-the script once. A single-key spend needs one signature and a $k$-of-$n$
-spend needs $k$. Each covers all transaction effects and every spent
-transparent coin. Sharing is optional. It makes repeated payments to one
-address cheaper to spend together, which may encourage address reuse.
+The first input carries the shared authorization. Sharing requires matching
+script commitments and sequence numbers across all PQ transparent inputs.
+It is unavailable in transactions with legacy transparent inputs and requires
+no new opcodes. It may encourage address reuse.
+
+We estimate that sharing would have saved 32.5% of the bandwidth for PQ
+transparent signatures in our historical Mainnet sample, keeping the original
+input sets and excluding former Zcash Community Grants sweeps.
 
 # Motivation
 
