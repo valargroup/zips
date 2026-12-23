@@ -222,6 +222,7 @@ be deleted.
 
   <embed><table>
     <tr> <th>Draft name</th> <th>Title</th> <th>Discussions-To</th> </tr>
+    <tr> <td class="left">draft-alchemydc-emergency-shielded-pool-freeze</td> <td class="left"><a href="zips/draft-alchemydc-emergency-shielded-pool-freeze.md">Emergency Freeze of Shielded Pools</a></td> <td class="left"><a href="https://github.com/zcash/zips/issues/1539">zips#1539</a></td>
     <tr> <td class="left">draft-arya-dairaemma-disable-addition-of-transparent-chain-value</td> <td class="left"><a href="zips/draft-arya-dairaemma-disable-addition-of-transparent-chain-value.md">Disabling Addition of New Value to the Transparent Chain Value Pool</a></td> <td class="left"><a href="https://github.com/zcash/zips/issues/1115">zips#1115</a></td>
     <tr> <td class="left">draft-arya-jvff-p2p-quic-transport</td> <td class="left"><a href="zips/draft-arya-jvff-p2p-quic-transport.md">Version 2 Zcash P2P Network Protocol</a></td> <td class="left"><a href="https://github.com/zcash/zips/issues/352">zips#352</a></td>
     <tr> <td class="left">draft-ecc-authenticated-reply-addrs</td> <td class="left"><a href="zips/draft-ecc-authenticated-reply-addrs.md">Authenticated Reply Addresses</a></td> <td class="left"><a href="https://github.com/zcash/zips/issues/1230">zips#1230</a></td>
@@ -231,6 +232,8 @@ be deleted.
     <tr> <td class="left">draft-mcgee-keyholders-organizations</td> <td class="left"><a href="zips/draft-mcgee-keyholders-organizations.md">Update to ZIP 1016 & ZIP 271: Key-Holder Organizations</a></td> <td class="left"><a href="URL TBD">URL TBD</a></td>
     <tr> <td class="left">draft-nuttycom-deferred-broadcast-sighash</td> <td class="left"><a href="zips/draft-nuttycom-deferred-broadcast-sighash.md">Sighash Variant for Deferred Broadcast</a></td> <td class="left"></td>
     <tr> <td class="left">draft-str4d-orchard-balance-proof</td> <td class="left"><a href="zips/draft-str4d-orchard-balance-proof.md">Air drops, Proof-of-Balance, and Stake-weighted Polling</a></td> <td class="left"><a href="https://github.com/zcash/zips/issues/1229">zips#1229</a></td>
+    <tr> <td class="left">draft-valargroup-ironwood-opaque-action-payloads</td> <td class="left"><a href="zips/draft-valargroup-ironwood-opaque-action-payloads.md">Opaque Action Payloads for Ironwood</a></td> <td class="left"></td>
+    <tr> <td class="left">draft-valargroup-shared-pq-authorization</td> <td class="left"><a href="zips/draft-valargroup-shared-pq-authorization.md">Shared Authorization for Post-Quantum Transparent Inputs</a></td> <td class="left"></td>
   </table></embed>
 
 Withdrawn, Rejected, or Obsolete ZIPs
